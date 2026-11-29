@@ -194,10 +194,26 @@ _DATE_FULL = re.compile(_ALONE_L + r"(?:" + _D + r"[/.\-]" + _M + r"[/.\-](?:" +
 _DATE_SHORT = re.compile(_ALONE_L + _D + r"[/.]" + _D + _ALONE_R)
 _YEAR_RANGE = re.compile(_ALONE_L + _Y + r"\s*[-–/]\s*" + _Y + _ALONE_R)
 _AMOUNT = r"[1-9]\d{0,2}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?|[1-9]\d{0,8}"
+_RANGE_TO = r"\s*(?:[-–]|to|đến)\s*"
+_CURRENCY = r"(?:[$€£¥₫]|\b(?:usd|vnd|vnđ|eur)\b)"
+# A money match never starts or ends next to another digit (one separator away counts as next to): it could
+# otherwise take the last group of a phone number as an amount ("091 234 5678 dong hoi") and hide it from the number
+# rules. A range ("1500-2000 USD", "$1,000 - $2,000") is one match, so its first amount is not a loose digit run.
 _MONEY = re.compile(
-    r"(?i)(?:[$€£¥₫]|\b(?:usd|vnd|vnđ|eur)\b)\s*(?:" + _AMOUNT + r")"
-    r"|(?<![\d.,])(?:" + _AMOUNT + r")\s*(?:[$€£¥₫]|đ\b|(?:usd|vnd|vnđ|eur|dollars?|đồng|dong|triệu|trieu|tr|k|nghìn|"
-    r"ngàn|million|m|bn|tỷ|ty)\b)")
+    r"(?i)" + _CURRENCY + r"\s*(?P<a1>" + _AMOUNT + r")(?:" + _RANGE_TO + r"(?:" + _CURRENCY + r"\s*)?(?P<a2>"
+    + _AMOUNT + r"))?(?!\d|[.,\-]\d| \d{2})"
+    r"|(?<![\d.,])(?<!\d[ .\-])(?P<a3>" + _AMOUNT + r")(?:" + _RANGE_TO + r"(?P<a4>" + _AMOUNT + r"))?"
+    r"\s*(?:[$€£¥₫]|đ\b|(?:usd|vnd|vnđ|eur|dollars?|đồng|dong|triệu|trieu|tr|k|nghìn|ngàn|million|m|bn|tỷ|ty)\b)")
+# The most digits one amount may hold and still be money (a 1.500.000.000 VND budget has 10). A longer amount is
+# left to the number rules: with space or dot groups a phone number ("84 912 345 678 k", 11 digits) has the shape of
+# an amount. This is part of the detection algorithm (like the corpus), not a policy value.
+_MONEY_MAX_DIGITS = 10
+
+
+def _is_money(m: re.Match) -> bool:
+    """A _MONEY match is set aside as money only when no amount in it is long enough to be a phone number."""
+    amounts = [m.group(g) for g in ("a1", "a2", "a3", "a4") if m.group(g)]
+    return all(len(_only_digits(a)) <= _MONEY_MAX_DIGITS for a in amounts)
 _PLACEHOLDER = re.compile(r"\[[a-z_]+\]")
 _DIGIT_RUN = re.compile(r"\d(?:[\s().\-/_]*\d){6,}")
 
@@ -205,10 +221,13 @@ _DIGIT_WORDS_EN = "zero|oh|one|two|three|four|five|six|seven|eight|nine"
 _DIGIT_WORDS_VI = "không|khong|một|mot|mốt|hai|ba|bốn|bon|tư|năm|nam|lăm|sáu|sau|bảy|bay|tám|tam|chín|chin|linh|lẻ"
 _SPELLED = re.compile(
     r"(?i)(?<!\w)(?:(?:" + _DIGIT_WORDS_EN + "|" + _DIGIT_WORDS_VI + r"|\d)(?:[\s,.\-]+|$)){7,}")
+# The local part and each domain label are bounded (64 and 63 characters, the e-mail limits): unbounded, the regex
+# retries every start inside a long "a.a.a..." run and the screen turns quadratic on long input.
 _OBFUSCATED_EMAIL = re.compile(
-    r"(?i)\b[\w.+-]+\s*[(\[{<]?\s*(?:at|@|a còng|còng|a móc)\s*[)\]}>]?\s*[\w-]+\s*[(\[{<]?\s*(?:dot|chấm|cham)\s*"
-    r"[)\]}>]?\s*[a-z]{2,}\b")
-_SPACED_EMAIL = re.compile(r"(?i)[\w.+-]+\s*@\s*[\w-]+(?:\s*\.\s*[\w-]+)*\s*\.\s*[a-z]{2,}\b")
+    r"(?i)\b[\w.+-]{1,64}\s*[(\[{<]?\s*(?:at|@|a còng|còng|a móc)\s*[)\]}>]?\s*[\w-]{1,63}\s*[(\[{<]?\s*"
+    r"(?:dot|chấm|cham)\s*[)\]}>]?\s*[a-z]{2,63}\b")
+_SPACED_EMAIL = re.compile(
+    r"(?i)[\w.+-]{1,64}\s*@\s*[\w-]{1,63}(?:\s*\.\s*[\w-]{1,63})*\s*\.\s*[a-z]{2,63}\b")
 _HANDLE = re.compile(r"(?<![\w\[])@[A-Za-z0-9_.]{2,}")
 _SOCIAL = re.compile(
     r"(?i)\b(?:zalo|whatsapp|whats app|telegram|viber|wechat|line id|facebook|fb|instagram|insta|ig|skype|tiktok|"
@@ -236,7 +255,7 @@ _ADDRESS = (
 
 def _mask_safe(text: str) -> str:
     for rx in (_PLACEHOLDER, _MONEY, _DATE_FULL, _YEAR_RANGE, _DATE_SHORT):
-        text = rx.sub(" ‹ok› ", text)
+        text = rx.sub(lambda m, rx=rx: " ‹ok› " if rx is not _MONEY or _is_money(m) else m.group(0), text)
     return text
 
 
@@ -288,6 +307,8 @@ def _protect(text: str) -> tuple:
     kept: list = []
 
     def sub(m: re.Match) -> str:
+        if m.re is _MONEY and not _is_money(m):
+            return m.group(0)
         kept.append(m.group(0))
         return _tag(len(kept) - 1)
 

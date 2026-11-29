@@ -63,6 +63,10 @@ def max_tokens() -> int:
 MAX_HISTORY_TURNS = 6
 MAX_HISTORY_CHARS = 600
 MAX_REPLY_CHARS = 700
+# The longest turn a real conversation holds: a traveller message the route accepted or a reply this server sent. A
+# longer history turn did not come from this chat, so it is dropped before the screen (AA-1186: fail closed, and the
+# screen never runs on unbounded browser text). Cutting it to length first could split a number and let half through.
+MAX_HISTORY_INPUT_CHARS = max(MAX_MESSAGE_CHARS, MAX_REPLY_CHARS)
 MAX_PROPOSAL_STOPS = 60      # apply-route takes 1-60 component ids
 # Wall time of one turn: the HTTP API answers 504 after 30 s, so every model call gets at most the time left of this
 # budget as its route deadline, and no call starts with less than MIN_CALL_S left (the turn then ends with the server
@@ -179,17 +183,26 @@ class TurnResult:
         return out
 
 
+def _clean_turn(text: Any) -> str:
+    """One history turn as prompt data: "" (dropped) when it is longer than any real turn (MAX_HISTORY_INPUT_CHARS,
+    measured after normalisation) or the screen refuses it, else :func:`_clean` capped at MAX_HISTORY_CHARS."""
+    if len(chat_pii.normalise(text)) > MAX_HISTORY_INPUT_CHARS:
+        return ""
+    return _clean(text, MAX_HISTORY_CHARS)
+
+
 def clean_history(raw: Any) -> list[dict]:
     """The last MAX_HISTORY_TURNS turns the browser sent, as {role: traveller | assistant, text}. Anything else is
-    dropped (the history is the browser's word: it is prompt data, never trusted), and so is a turn the personal-data
-    screen refuses (AA-1186: the browser keeps a refused message in its history)."""
+    dropped (the history is the browser's word: it is prompt data, never trusted), and so is a turn longer than any
+    real one or a turn the personal-data screen refuses (AA-1186: the browser keeps a refused message in its
+    history)."""
     if not isinstance(raw, list):
         return []
     out = []
     for h in raw[-MAX_HISTORY_TURNS:]:
         if not isinstance(h, dict) or h.get("role") not in ("user", "assistant"):
             continue
-        text = _clean(h.get("text"), MAX_HISTORY_CHARS)
+        text = _clean_turn(h.get("text"))
         if text:
             out.append({"role": "traveller" if h["role"] == "user" else "assistant", "text": text})
     return out
@@ -200,7 +213,7 @@ def rescreen_history(history: list[dict]) -> list[dict]:
     this changes nothing for the HTTP route; a caller that passes raw turns still never sends one to the model)."""
     out = []
     for h in history:
-        text = _clean(h.get("text"), MAX_HISTORY_CHARS)
+        text = _clean_turn(h.get("text"))
         if text:
             out.append({**h, "text": text})
     return out

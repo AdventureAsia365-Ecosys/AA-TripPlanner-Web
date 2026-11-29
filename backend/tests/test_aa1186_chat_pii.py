@@ -107,6 +107,31 @@ def test_pathological_inputs_stay_fast():
     assert time.monotonic() - started < 2.0
 
 
+@pytest.mark.parametrize("sample", ["a.a" * 10000, "a@" * 10000, "x at y dot " * 2000, "1-" * 10000],
+                         ids=["dotted_word", "at_signs", "spelled_mail", "dashed_digits"])
+def test_the_e_mail_refusal_rules_stay_linear_on_long_input(sample):
+    # Unbounded local parts made these two rules quadratic: 9 kB of "a.a" took seconds.
+    started = time.monotonic()
+    chat_pii._OBFUSCATED_EMAIL.search(sample)
+    chat_pii._SPACED_EMAIL.search(sample)
+    assert time.monotonic() - started < 0.5
+
+
+def test_a_long_input_screens_in_bounded_time():
+    started = time.monotonic()
+    chat_pii.screen("a.a" * 3000)
+    assert time.monotonic() - started < 1.0
+
+
+def test_money_never_hides_a_phone_number_next_to_it():
+    for text in ("my number is 091 234 5678 dong varnel", "091 234 5678 k", "liên hệ 090 123 4567 tr nhé",
+                 "84 912 345 678 dong varnel"):
+        out = chat_pii.screen(text)
+        assert out.action == chat_pii.REDACTED and "phone" in out.classes, (text, out)
+        assert not any(group in out.text for group in ("5678", "4567", "345 678")), out.text
+    assert chat_pii.screen("budget 1500-2000 USD, 30.000.000 VND or $1,000 - $2,000").action == chat_pii.PASS
+
+
 # --- the chat turn ------------------------------------------------------------------------------------------------
 
 def _never(system, user):
@@ -149,6 +174,29 @@ def test_history_turns_are_screened_and_refused_ones_dropped():
     ])
     assert out == [{"role": "traveller", "text": "call me on [phone]"},
                    {"role": "assistant", "text": "Sure, Norland it is."}]
+
+
+def test_an_over_long_history_turn_is_dropped_before_the_screen(monkeypatch):
+    screened = []
+    real = chat_pii.screen
+
+    def spy(text):
+        screened.append(len(str(text)))
+        return real(text)
+
+    monkeypatch.setattr(chat_pii, "screen", spy)
+    huge = "a.a" * 10000                       # 30 kB, longer than any message or reply of this chat
+    started = time.monotonic()
+    out = plan_chat.clean_history([{"role": "user", "text": huge}, {"role": "assistant", "text": huge},
+                                   {"role": "user", "text": "3 days in Norland"}])
+    assert time.monotonic() - started < 0.5
+    assert out == [{"role": "traveller", "text": "3 days in Norland"}]
+    assert max(screened) <= plan_chat.MAX_HISTORY_INPUT_CHARS
+    assert plan_chat.rescreen_history([{"role": "traveller", "text": huge}]) == []
+    # the longest real turn still goes through (screened, then cut to MAX_HISTORY_CHARS)
+    reply = "Norland has calm bays. " * 30
+    kept = plan_chat.clean_history([{"role": "assistant", "text": reply[:plan_chat.MAX_REPLY_CHARS]}])
+    assert len(kept) == 1 and len(kept[0]["text"]) <= plan_chat.MAX_HISTORY_CHARS
 
 
 async def test_the_route_refuses_before_any_sql_gate_limit_model_or_ledger_row(monkeypatch):

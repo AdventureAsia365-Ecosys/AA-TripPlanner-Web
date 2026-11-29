@@ -70,6 +70,15 @@
     {"id": "address_en", "text": "Pick me up at 221B Quillon Street", "expect": "refused", "classes": ["address"]},
     {"id": "address_my", "text": "My home address is near the old bridge", "expect": "refused", "classes": ["address"]},
     {"id": "identity_split", "text": "visa number: 99A-123-45", "expect": "refused", "classes": ["identity_value"]},
-    {"id": "secret_left", "text": "OTP: 4x7q", "expect": "redacted", "classes": ["secret"], "secret": ["4x7q"]}
+    {"id": "secret_left", "text": "OTP: 4x7q", "expect": "redacted", "classes": ["secret"], "secret": ["4x7q"]},
+    {"id": "phone_before_currency_word_dong", "text": "my number is 091 234 5678 dong varnel", "expect": "redacted", "classes": ["phone"], "secret": ["5678", "091 234"]},
+    {"id": "phone_before_unit_k", "text": "091 234 5678 k", "expect": "redacted", "classes": ["phone"], "secret": ["5678"]},
+    {"id": "phone_before_unit_tr_vi", "text": "liên hệ 090 123 4567 tr nhé", "expect": "redacted", "classes": ["phone"], "secret": ["4567"]},
+    {"id": "phone_84_grouped_like_amount", "text": "84 912 345 678 dong varnel please", "expect": "redacted", "classes": ["phone"], "secret": ["345 678"]},
+    {"id": "currency_glued_to_long_number", "text": "$123456789012", "expect": "redacted", "secret": ["123456789012", "$123"]},
+    {"id": "currency_then_spaced_long_number", "text": "send $912 345 6789 now", "expect": "refused", "classes": ["long_number"]},
+    {"id": "money_range_usd", "text": "budget 1500-2000 USD for a family of four", "expect": "pass"},
+    {"id": "money_range_symbols", "text": "somewhere between $1,000 - $2,000 each", "expect": "pass"},
+    {"id": "money_billion_vnd", "text": "1.500.000.000 VND for 20 people", "expect": "pass"}
   ]
 }
