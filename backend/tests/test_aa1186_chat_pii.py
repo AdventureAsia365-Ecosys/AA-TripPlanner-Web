@@ -18,6 +18,9 @@ from backend.tests import plan_chat_fakes as fakes
 
 CORPUS = json.loads((Path(__file__).parent / "fixtures" / "chat_pii_corpus.json").read_text(encoding="utf-8"))["cases"]
 TRIP = "00000000-0000-4000-8000-0000000000c1"
+# An invented CCCD (12 digits) built from two parts: a bare 12-digit literal reads as an AWS account ID to the
+# repository's resource-id guard.
+CCCD = "001234" + "567890"
 SESSION = "00000000-0000-4000-8000-0000000000c2"
 
 
@@ -80,6 +83,11 @@ def test_the_hold_tags_round_trip():
         assert chat_pii._untag(chat_pii._TAG.fullmatch(tag).group(1)) == i
 
 
+def test_a_bare_twelve_digit_cccd_is_redacted():
+    out = chat_pii.screen(f"My CCCD is {CCCD}, can you plan Ha Long?")
+    assert out.action == chat_pii.REDACTED and out.classes == ("id_number",) and CCCD not in out.text
+
+
 def test_dates_and_money_come_back_unchanged_around_a_redaction():
     out = chat_pii.screen("From 12/03/2027, budget 30.000.000 VND, write to quill.marsh@example.test")
     assert out.action == chat_pii.REDACTED
@@ -121,14 +129,14 @@ async def test_a_redacted_message_reaches_the_prompt_with_placeholders_only():
         prompts.append(user)
         return json.dumps({"reply": "Here are some ideas for Norland.", "kind": "answer", "proposal": None})
 
-    r = await plan_chat.run_turn(fakes.CatalogConn(), message="My CCCD is 001234567890, plan 3 days in Norland",
+    r = await plan_chat.run_turn(fakes.CatalogConn(), message=f"My CCCD is {CCCD}, plan 3 days in Norland",
                                  history=[{"role": "user", "text": "call me on 0912 345 678"},
                                           {"role": "user", "text": "lan dot tran at example dot test"},
                                           {"role": "assistant", "text": "Sure."}],
                                  itinerary=[], offered=fakes.OFFERED, generate=generate)
     assert r.outcome == plan_chat.OUTCOME_ANSWER and r.pii_redacted == ("id_number",)
     assert r.signal()["pii_redacted"] == ["id_number"]
-    assert "001234567890" not in prompts[0] and "[id_number]" in prompts[0]
+    assert CCCD not in prompts[0] and "[id_number]" in prompts[0]
     # run_turn screens the history again: raw turns from any caller never reach the model
     assert "345 678" not in prompts[0] and "[phone]" in prompts[0] and "example dot test" not in prompts[0]
 

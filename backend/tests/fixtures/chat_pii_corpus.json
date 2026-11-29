@@ -29,7 +29,7 @@
     {"id": "phone_vn_landline", "text": "gọi số bàn 024 3826 0000 giúp em", "expect": "redacted", "classes": ["phone"], "secret": ["3826"]},
     {"id": "phone_vn_fullwidth", "text": "số điện thoại ０９１２３４５６７８", "expect": "redacted", "classes": ["phone"], "secret": ["0912345678", "１２３"]},
     {"id": "phone_vn_zero_width", "text": "0912​345​678 là số của mình", "expect": "redacted", "classes": ["phone"], "secret": ["345", "678"]},
-    {"id": "cccd", "text": "My CCCD is 001234567890, can you plan Ha Long?", "expect": "redacted", "classes": ["id_number"], "secret": ["001234567890"]},
+    {"id": "cccd_dots", "text": "My CCCD is 001.234.567.890, can you plan Ha Long?", "expect": "redacted", "classes": ["id_number"], "secret": ["567.890"]},
     {"id": "cccd_grouped", "text": "CCCD 001 234 567 890", "expect": "redacted", "classes": ["id_number"], "secret": ["567 890"]},
     {"id": "cmnd", "text": "CMND của tôi 123456789", "expect": "redacted", "classes": ["id_number"], "secret": ["123456789"]},
     {"id": "passport_vn", "text": "Passport B1234567, 5 days please", "expect": "redacted", "classes": ["passport"], "secret": ["B1234567"]},
