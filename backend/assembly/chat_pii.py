@@ -207,7 +207,7 @@ _MONEY = re.compile(
 # The most digits one amount may hold and still be money (a 1.500.000.000 VND budget has 10). A longer amount is
 # left to the number rules: with space or dot groups a phone number ("84 912 345 678 k", 11 digits) has the shape of
 # an amount. This is part of the detection algorithm (like the corpus), not a policy value.
-_MONEY_MAX_DIGITS = 10
+_MONEY_MAX_DIGITS = 10  # technical-constant: longest amount read as money; 11+ digits is a phone or id shape, never a budget
 
 
 def _is_money(m: re.Match) -> bool:
