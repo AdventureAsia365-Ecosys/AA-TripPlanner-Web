@@ -597,13 +597,11 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
                 client: ratelimit.Client) -> dict:
     """POST /trip/{id}/chat {session_id, message, history?} (backend/assembly/plan_chat.py). The session must own the
     trip (_guard: a chat turn costs model spend). Order, so that nothing that cannot reach a model is counted: the
-    money gates (monthly, daily, tenant budget), the route (AI switch), then the per-session and per-IP limits (429),
-    then the turn. The chat writes no trip state: the planner applies a proposal through the existing mutations."""
+    request checks and the personal-data screen (AA-1186, plan_chat.request_check), the money gates (monthly, daily,
+    tenant budget), the route (AI switch), the per-session and per-IP limits (429), then the turn. The chat writes no trip state: the planner applies a proposal through the existing mutations."""
     session_id, message = body.get("session_id"), body.get("message")
-    if not session_id or not isinstance(message, str) or not message.strip():
-        return _resp(400, {"error": "session_id and message required"})
-    if len(message.strip()) > plan_chat.MAX_MESSAGE_CHARS:
-        return _resp(400, {"error": "message_too_long", "max_chars": plan_chat.MAX_MESSAGE_CHARS})
+    if early := plan_chat.request_check(trip_id, session_id, message):   # a 400, or 200 with the privacy refusal
+        return _resp(*early)
     if denied := await _guard(conn, trip_id, session_id, guest_token, "chat", caller):
         return denied
     reason = await _chat_gate(conn)

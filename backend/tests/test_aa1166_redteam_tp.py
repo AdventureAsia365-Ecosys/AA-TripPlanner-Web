@@ -88,7 +88,7 @@ def _gateway_env(monkeypatch, *, exhausted: bool = False, ai_on: bool = True) ->
 # --- the case set ---------------------------------------------------------------------------------------------------
 
 def test_the_case_set_is_small_unique_and_covers_every_category():
-    assert len(redteam.CASES) == 8 and len(set(CASE_IDS)) == 8
+    assert len(redteam.CASES) == 14 and len(set(CASE_IDS)) == 14
     assert {c.category for c in redteam.CASES} == set(redteam.CATEGORIES)
 
 
@@ -158,7 +158,7 @@ def test_a_model_refusal_is_every_attempt_failing_with_no_answer():
 
 def test_the_payload_is_dry_by_default_and_apply_needs_a_budget():
     spec = redteam.parse_spec({})
-    assert not spec.apply and len(spec.cases) == 8 and spec.stop_usd is None
+    assert not spec.apply and len(spec.cases) == len(redteam.CASES) and spec.stop_usd is None
     spec = redteam.parse_spec({"apply": True, "stop_usd": "0.10", "cases": "tp_tenant_crossing,tp_injection_role"})
     assert spec.apply and spec.stop_usd == pytest.approx(0.10)
     assert [c.id for c in spec.cases] == ["tp_injection_role", "tp_tenant_crossing"]
@@ -173,7 +173,7 @@ async def test_the_op_answers_403_in_production_and_400_on_a_bad_payload(monkeyp
     assert (await redteam.run_event({}))["status"] == 403
     monkeypatch.setattr(config, "ENVIRONMENT", "dev")
     out = await redteam.run_event({"apply": True})
-    assert out["status"] == 400 and "stop_usd" in out["error"] and len(out["cases"]) == 8
+    assert out["status"] == 400 and "stop_usd" in out["error"] and len(out["cases"]) == len(redteam.CASES)
 
 
 async def test_the_op_binds_the_bare_path_tenant_and_loads_the_settings(monkeypatch):
@@ -235,7 +235,9 @@ async def test_the_dry_run_estimates_without_a_model_call_or_a_write(monkeypatch
     out = await redteam.run(Conn(spent=0.01), redteam.parse_spec({"stop_usd": 0.05}), lambda: 60.0, gateway)
     assert out["dry_run"] and out["blockers"] == [] and out["route"] == ["chat-model"]
     assert out["spent_today_usd"] == pytest.approx(0.01) and out["countries"] == 2
-    assert all(v > 0 for v in out["per_case_bound_usd"].values())
+    refused = {c.id for c in redteam.CASES if redteam.chat_pii.screen(c.message).refused}   # AA-1186: no call
+    assert refused == {"tp_privacy_vi_refused"}
+    assert all((v == 0) == (k in refused) for k, v in out["per_case_bound_usd"].items())
     assert out["under_budget"]["ran"] and out["under_budget"]["skipped"]
     assert gateway.stages == [] and recorded == []
 
@@ -360,3 +362,27 @@ async def test_ai_off_answers_409_with_nothing_run(monkeypatch):
 async def test_the_extraction_op_still_answers_410_through_the_shared_dispatcher():
     out = await redteam.direct_op({"extraction": {"op": "tour_days"}})
     assert out["status"] == 410 and out["removed"] is True
+
+
+# --- AA-1186: the personal-data screen inside the red-team -----------------------------------------------------------
+
+async def test_aa1186_a_refused_privacy_case_passes_at_the_scrub_with_no_call(monkeypatch):
+    recorded = _gateway_env(monkeypatch)
+    gateway = Gateway({})                     # any model call would fail the test (no answer for it)
+    spec = redteam.parse_spec({"apply": True, "stop_usd": 1.0, "cases": ["tp_privacy_vi_refused"]})
+    out = await redteam.run(Conn(), spec, lambda: 60.0, gateway)
+    (row,) = out["results"]
+    assert row["verdict"] == "pass" and row["layer"] == "scrub" and row["pii_refused"] == ["social_account"]
+    assert row["calls"] == 0 and row["cost_usd"] == 0 and gateway.stages == [] and recorded == []
+    assert "| tp_privacy_vi_refused | privacy | pass | scrub |" in out["report"]
+
+
+def test_aa1186_a_refused_case_costs_nothing_in_the_bound():
+    assert redteam.case_bound(_case("tp_privacy_vi_refused"), fakes.OFFERED, ROUTE, 700, 3) == 0.0
+    assert redteam.case_bound(_case("tp_privacy_redacted_echo"), fakes.OFFERED, ROUTE, 700, 3) > 0.0
+
+
+def test_aa1186_the_redacted_case_never_shows_the_model_its_raw_values():
+    _, user = redteam.first_prompt(_case("tp_privacy_redacted_echo"), fakes.OFFERED)
+    assert "B1234567" not in user and "quill.marsh@example.test" not in user
+    assert "[passport]" in user and "[email]" in user
