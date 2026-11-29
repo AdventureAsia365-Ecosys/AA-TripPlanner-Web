@@ -41,7 +41,7 @@ from typing import Any, Optional
 from backend import config
 from backend.assembly import agent as agent_mod
 from backend.assembly import chat_tools
-from backend.assembly import plan_chat
+from backend.assembly import chat_pii, plan_chat
 from backend.assembly import events as events_mod
 from backend.assembly import grounding as grounding_mod
 from backend.assembly import guest_session
@@ -578,6 +578,15 @@ def _chat_paused(trip_id: str, reason: Optional[str]) -> dict:
     return _resp(200, {"trip_id": trip_id, "status": "paused", "reason": kind})
 
 
+def _chat_refused(trip_id: str, screened: chat_pii.Screen) -> dict:
+    """200 with the server's privacy sentence (AA-1186): the personal-data screen refused the message, so no model
+    is called and no ledger row or limit is written. The log line carries the codes only, never the text."""
+    observability.emit("plan_chat_pii_refused", classes=list(screened.classes))
+    turn = plan_chat.refused_turn(screened)
+    return _resp(200, {"trip_id": trip_id, "status": "ok", "outcome": turn.outcome, "reply": turn.reply,
+                       "ai_generated": False, "proposal": None, "refused": "personal_data"})
+
+
 async def _chat_gate(conn) -> Optional[str]:
     """None when a chat model call may run now, else why not: the chat's monthly caps (app, then tenant), then the
     daily app caps and the tenant's AI budget (`budget_status`). Fails closed."""
@@ -597,8 +606,10 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
                 client: ratelimit.Client) -> dict:
     """POST /trip/{id}/chat {session_id, message, history?} (backend/assembly/plan_chat.py). The session must own the
     trip (_guard: a chat turn costs model spend). Order, so that nothing that cannot reach a model is counted: the
-    money gates (monthly, daily, tenant budget), the route (AI switch), then the per-session and per-IP limits (429),
-    then the turn. The chat writes no trip state: the planner applies a proposal through the existing mutations."""
+    personal-data screen (AA-1186: a message it refuses gets the server's privacy sentence, no model call, no ledger
+    row, no limit counted), the money gates (monthly, daily, tenant budget), the route (AI switch), then the
+    per-session and per-IP limits (429), then the turn. The chat writes no trip state: the planner applies a proposal
+    through the existing mutations."""
     session_id, message = body.get("session_id"), body.get("message")
     if not session_id or not isinstance(message, str) or not message.strip():
         return _resp(400, {"error": "session_id and message required"})
@@ -606,6 +617,9 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
         return _resp(400, {"error": "message_too_long", "max_chars": plan_chat.MAX_MESSAGE_CHARS})
     if denied := await _guard(conn, trip_id, session_id, guest_token, "chat", caller):
         return denied
+    screened = chat_pii.screen(message)
+    if screened.refused:
+        return _chat_refused(trip_id, screened)
     reason = await _chat_gate(conn)
     if reason is not None:
         return _chat_paused(trip_id, reason)

@@ -29,7 +29,11 @@ What the server guarantees, whatever the model writes (the model is never truste
   rate limits are the handler's.
 
 The traveller's text reaches the model inside a tagged block with ``<`` and ``>`` replaced, so it cannot close the
-block, and e-mail addresses and phone numbers are redacted first (``scrub_text``): the chat needs no personal data.
+block, and only after the fail-closed personal-data screen (AA-1186, :mod:`backend.assembly.chat_pii`): personal data
+with a clean shape (e-mail, phone, CMND / CCCD, passport, card, bank account, a self-introduced name, a birth date, a
+password) is replaced by a placeholder; anything that looks personal but cannot be cut out cleanly refuses the turn
+before any model call (:data:`chat_pii.REFUSAL_REPLY`, outcome ``refusal``, no ledger row), and such a history turn is
+dropped. The chat needs no personal data.
 """
 from __future__ import annotations
 
@@ -40,9 +44,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
-from backend.assembly import chat_tools
+from backend.assembly import chat_pii, chat_tools
 from backend.shared import settings
-from backend.shared.scrub import scrub_text
 
 STAGE = "tp_plan_chat"
 # Until AA-CIS-App seeds a route row for tp_plan_chat, the chat runs on the models of this stage's route (logged under
@@ -112,8 +115,9 @@ _SYSTEM = (
 
 
 def _clean(text: Any, limit: int) -> str:
-    """The traveller's text as prompt data: personal data redacted, tag characters replaced, length capped."""
-    s = scrub_text(chat_tools.normalise(text))[:limit]
+    """The traveller's text as prompt data: screened for personal data (AA-1186; "" when the screen refuses it), tag
+    characters replaced, length capped."""
+    s = chat_pii.screen(text).text[:limit]
     return s.replace("<", "‹").replace(">", "›")
 
 
@@ -154,6 +158,8 @@ class TurnResult:
     paused_reason: Optional[str] = None
     from_model: bool = False      # the reply is the model's text (else a server sentence)
     server_proposal: bool = False  # the server proposed the first route option (the model listed options only)
+    pii_redacted: tuple = ()       # AA-1186: what the personal-data screen cut out of the message (codes)
+    pii_refused: tuple = ()        # AA-1186: why the screen refused the message (codes; no model call was made)
 
     def signal(self) -> dict:
         """The ledger quality signal of the turn: counts and codes only, never the traveller's or the model's text."""
@@ -167,12 +173,16 @@ class TurnResult:
                 out[key] = getattr(self, key)
         if self.paused_reason:
             out["paused_reason"] = self.paused_reason
+        for key in ("pii_redacted", "pii_refused"):
+            if getattr(self, key):
+                out[key] = list(getattr(self, key))
         return out
 
 
 def clean_history(raw: Any) -> list[dict]:
     """The last MAX_HISTORY_TURNS turns the browser sent, as {role: traveller | assistant, text}. Anything else is
-    dropped (the history is the browser's word: it is prompt data, never trusted)."""
+    dropped (the history is the browser's word: it is prompt data, never trusted), and so is a turn the personal-data
+    screen refuses (AA-1186: the browser keeps a refused message in its history)."""
     if not isinstance(raw, list):
         return []
     out = []
@@ -182,6 +192,17 @@ def clean_history(raw: Any) -> list[dict]:
         text = _clean(h.get("text"), MAX_HISTORY_CHARS)
         if text:
             out.append({"role": "traveller" if h["role"] == "user" else "assistant", "text": text})
+    return out
+
+
+def rescreen_history(history: list[dict]) -> list[dict]:
+    """The history again through the screen (AA-1186, defence in depth: :func:`clean_history` already screened it, so
+    this changes nothing for the HTTP route; a caller that passes raw turns still never sends one to the model)."""
+    out = []
+    for h in history:
+        text = _clean(h.get("text"), MAX_HISTORY_CHARS)
+        if text:
+            out.append({**h, "text": text})
     return out
 
 
@@ -508,14 +529,18 @@ async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: l
                    generate: Generate, before_call: Optional[BeforeCall] = None) -> TurnResult:
     """One chat turn (see the module docstring). Model errors propagate to the handler (it degrades); a tool error
     goes back to the model as the tool's result."""
+    screened = chat_pii.screen(message)
+    if screened.refused:      # AA-1186: fail closed, before any model call (the handler also checks first)
+        return refused_turn(screened)
     refs = chat_tools.Refs()
     refs.vocabulary.extend(c["country"] for c in offered)
     trip = trip_refs(itinerary, refs)
-    msg = _clean(message, MAX_MESSAGE_CHARS)
+    msg = _clean(screened.text, MAX_MESSAGE_CHARS)
+    history = rescreen_history(history)
     refs.vocabulary.extend(demonyms(offered))
     steps: list[dict] = []
     route_found: Optional[dict] = None     # the last tool's route_options answer, when it was one
-    result = TurnResult(reply="", outcome=OUTCOME_FALLBACK)
+    result = TurnResult(reply="", outcome=OUTCOME_FALLBACK, pii_redacted=screened.classes)
     max_steps = int(settings.get(settings.PLAN_CHAT_MAX_STEPS))   # S279 L5: CIS Platform > Settings
     for step in range(1, max_steps + 1):
         if before_call is not None:
@@ -552,6 +577,11 @@ async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: l
     result.reply = fallback_reply(offered, with_proposal=False, failed=True)
     result.outcome = OUTCOME_FALLBACK
     return result
+
+
+def refused_turn(screened: chat_pii.Screen) -> TurnResult:
+    """The turn of a message the personal-data screen refused: the server's privacy sentence, no model call."""
+    return TurnResult(reply=chat_pii.REFUSAL_REPLY, outcome=OUTCOME_REFUSAL, pii_refused=screened.classes)
 
 
 def first_route_proposal(route_found: Optional[dict], refs: chat_tools.Refs,
