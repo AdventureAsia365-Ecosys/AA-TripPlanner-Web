@@ -143,22 +143,19 @@ def test_history_turns_are_screened_and_refused_ones_dropped():
                    {"role": "assistant", "text": "Sure, Norland it is."}]
 
 
-async def test_the_route_refuses_before_any_gate_limit_model_or_ledger_row(monkeypatch):
+async def test_the_route_refuses_before_any_sql_gate_limit_model_or_ledger_row(monkeypatch):
     emitted = []
-
-    async def ok(*a, **k):
-        return None
 
     async def boom(*a, **k):
         raise AssertionError("nothing past the screen may run")
 
-    monkeypatch.setattr(handler, "_guard", ok)
+    monkeypatch.setattr(handler, "_guard", boom)
     monkeypatch.setattr(handler, "_chat_gate", boom)
     monkeypatch.setattr(gw, "load_route", boom)
     monkeypatch.setattr(gw, "record", boom)
     monkeypatch.setattr(gw, "generate_text", _never)
     monkeypatch.setattr(handler.ai_admission, "chat", boom)
-    monkeypatch.setattr(handler.observability, "emit", lambda evt, **kw: emitted.append((evt, kw)))
+    monkeypatch.setattr(plan_chat.observability, "emit", lambda evt, **kw: emitted.append((evt, kw)))
     conn = fakes.CatalogConn()
     resp = await handler.route("POST", f"/trip/{TRIP}/chat",
                                {"session_id": SESSION, "message": "Pick me up at 221B Quillon Street, 3 days"},
@@ -168,4 +165,4 @@ async def test_the_route_refuses_before_any_gate_limit_model_or_ledger_row(monke
     assert body == {"trip_id": TRIP, "status": "ok", "outcome": "refusal", "reply": chat_pii.REFUSAL_REPLY,
                     "ai_generated": False, "proposal": None, "refused": "personal_data"}
     assert ("plan_chat_pii_refused", {"classes": ["address"]}) in emitted
-    assert "Quillon" not in json.dumps(emitted)
+    assert "Quillon" not in json.dumps(emitted) and conn.sql == []

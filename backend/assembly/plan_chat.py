@@ -45,7 +45,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
 from backend.assembly import chat_pii, chat_tools
-from backend.shared import settings
+from backend.shared import observability, settings
 
 STAGE = "tp_plan_chat"
 # Until AA-CIS-App seeds a route row for tp_plan_chat, the chat runs on the models of this stage's route (logged under
@@ -528,15 +528,20 @@ def fallback_reply(offered: list[dict], *, with_proposal: bool, failed: bool = F
 async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: list[dict], offered: list[dict],
                    generate: Generate, before_call: Optional[BeforeCall] = None) -> TurnResult:
     """One chat turn (see the module docstring). Model errors propagate to the handler (it degrades); a tool error
-    goes back to the model as the tool's result."""
+    goes back to the model as the tool's result. A message the personal-data screen refuses ends here, before any
+    model call (AA-1186; the HTTP route already refused it in :func:`request_check`)."""
     screened = chat_pii.screen(message)
-    if screened.refused:      # AA-1186: fail closed, before any model call (the handler also checks first)
+    if screened.refused:
         return refused_turn(screened)
+    return await _run_steps(conn, screened, rescreen_history(history), itinerary, offered, generate, before_call)
+
+
+async def _run_steps(conn: Any, screened: chat_pii.Screen, history: list[dict], itinerary: list[dict],
+                     offered: list[dict], generate: Generate, before_call: Optional[BeforeCall]) -> TurnResult:
     refs = chat_tools.Refs()
     refs.vocabulary.extend(c["country"] for c in offered)
     trip = trip_refs(itinerary, refs)
     msg = _clean(screened.text, MAX_MESSAGE_CHARS)
-    history = rescreen_history(history)
     refs.vocabulary.extend(demonyms(offered))
     steps: list[dict] = []
     route_found: Optional[dict] = None     # the last tool's route_options answer, when it was one
@@ -582,6 +587,23 @@ async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: l
 def refused_turn(screened: chat_pii.Screen) -> TurnResult:
     """The turn of a message the personal-data screen refused: the server's privacy sentence, no model call."""
     return TurnResult(reply=chat_pii.REFUSAL_REPLY, outcome=OUTCOME_REFUSAL, pii_refused=screened.classes)
+
+
+def request_check(trip_id: str, session_id: Any, message: Any) -> Optional[tuple[int, dict]]:
+    """(status, body) when the chat request ends before any SQL, else None: a 400 for a missing or too long message,
+    or (AA-1186) 200 with the server's privacy sentence when the personal-data screen refuses the message, so no
+    model is called and no ledger row, limit or monthly counter is written. The log line carries codes only."""
+    if not session_id or not isinstance(message, str) or not message.strip():
+        return 400, {"error": "session_id and message required"}
+    if len(message.strip()) > MAX_MESSAGE_CHARS:
+        return 400, {"error": "message_too_long", "max_chars": MAX_MESSAGE_CHARS}
+    screened = chat_pii.screen(message)
+    if not screened.refused:
+        return None
+    observability.emit("plan_chat_pii_refused", classes=list(screened.classes))
+    turn = refused_turn(screened)
+    return 200, {"trip_id": trip_id, "status": "ok", "outcome": turn.outcome, "reply": turn.reply,
+                 "ai_generated": False, "proposal": None, "refused": "personal_data"}
 
 
 def first_route_proposal(route_found: Optional[dict], refs: chat_tools.Refs,

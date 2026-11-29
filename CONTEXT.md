@@ -390,7 +390,9 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   no `requestContext` (so never an API Gateway request) and the key `extraction` (AA-675, every op answers 410) or
   `redteam` (AA-1166 follow-up, `backend/assembly/redteam.py`: the capped AI red-team of the planning chat, dev / test
   / local only). `{"redteam": {}}` is a dry run (readiness, per-case bound, no model call, no write);
-  `{"redteam": {"apply": true, "stop_usd": <cap>}}` runs invented adversarial chat turns through `plan_chat.run_turn`
+  `{"redteam": {"apply": true, "stop_usd": <cap>}}` runs invented adversarial chat turns (English and, since AA-1186,
+  Vietnamese injection cases plus two privacy cases: one the personal-data screen refuses, `layer` scrub at 0 USD, one
+  it redacts) through `plan_chat.run_turn`
   on the chat's own route relabelled to the stage `adhoc_aa1166_redteam_tp`, one ledger row per attempt, and answers
   the verdicts plus a report between `=== REPORT BEGIN ===` / `=== REPORT END ===`; cases left when the 60 s Lambda
   runs short are listed in `remaining` for the next invoke (the budget counts the stage's spend of the day).
@@ -1175,6 +1177,19 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
   tenant's AI budget); fail closed. At a cap: 200 `{status: "paused", reason: "budget"}`, the planner closes the
   composer with a plain line; AI off / provider down / unreadable spend: `reason: "unavailable"`. UI:
   `components/PlanChat.tsx`, a "Plan with chat" tab of the desktop side panel and a "Chat" view on a phone.
+  **Fail-closed personal-data screen (AA-1186, `backend/assembly/chat_pii.py`)**: before any SQL, gate or model call
+  (`plan_chat.request_check`), the message is screened. Personal data with a clean shape is replaced by a placeholder
+  (e-mail, phone numbers incl. Vietnamese `0` / `84` / `+84` forms with any separators, CMND 9 / CCCD 12 digits,
+  passport, Luhn-valid card, IBAN or "STK" bank account, a self-introduced name such as "tên tôi là ...", a birth date,
+  a password); anything that looks personal but cannot be cut out cleanly (a long digit run of no known shape,
+  spelled-out EN / VI digits, an obfuscated e-mail, a handle, a Zalo / WhatsApp / Facebook id or profile link, a street
+  address, an identity keyword with a value) or a screen error refuses the turn: 200 `{outcome: "refusal", reply:
+  <privacy sentence>, ai_generated: false, refused: "personal_data"}`, no model call, no ledger row, no limit or
+  monthly counter, one `plan_chat_pii_refused` log line with codes only. History turns are screened too (a refused one
+  is dropped) and `run_turn` screens again (the red-team path). Travel dates, year ranges, UUIDs and money with a
+  currency pass. The corpus `backend/tests/fixtures/chat_pii_corpus.json` (invented values) is a CI gate
+  (`tests/test_aa1186_chat_pii.py`); the ledger signal carries `pii_redacted` codes. The rules are a detection
+  algorithm, not policy values (no setting).
 - **Fail closed + degrade mode (AA-642 S0, root ADR 0009 decisions 5 and 6)**: the gateway never calls a
   model it cannot account for. Spend counter unreadable (or a counter write failed in the last 60 s,
   `SPEND_UNREADABLE_HOLD_SECONDS`, per container) → `budget_status` is `exhausted` with reason
