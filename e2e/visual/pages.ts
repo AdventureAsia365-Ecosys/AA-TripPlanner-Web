@@ -50,6 +50,9 @@ export const PAGES: VisualPage[] = [
 
 /** Routes with a page.tsx that the run does not open, each with its reason. */
 export const EXCLUDED: Record<string, string> = {
+  "/preview/tours/[token]":
+    "AA-1181 b: a hand-made tour's preview needs a signed link CIS makes for a content writer (30 min, bound to the " +
+    "draft); the run reads no secret, so it cannot make one. Captured by the live check of the synthetic hand-made tour",
   "/[tenant]": "AA-1038: a tenant's bare slug only redirects to /{slug}/plan (captured as tenant-plan) or is the 404 page",
   "/[tenant]/privacy":
     "AA-1115: an agency's own privacy notice needs a served agency tenant; the demo tenant redirects to /privacy " +

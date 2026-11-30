@@ -25,7 +25,7 @@ test("the first screens and the sections with an AI label popover stay off conte
   const dest = read("app/destinations/[country]/page.tsx");
   // The tours section is the #tours anchor target ("See the tours" in the hero): never skipped.
   assert.match(dest, /<section id="tours"(?![^>]*tp-cv)[^>]*>/);
-  const tour = read("app/tours/[slug]/page.tsx");
+  const tour = read("components/site/TourDetailView.tsx");   // AA-1181 b: the tour page body
   assert.match(tour, /<section(?![^>]*tp-cv)[^>]*aria-labelledby="itinerary"/);
   assert.match(tour, /<section(?![^>]*tp-cv)[^>]*aria-labelledby="highlights"/);
   // Below-fold sections do use it.
