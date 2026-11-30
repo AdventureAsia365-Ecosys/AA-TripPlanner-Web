@@ -9,7 +9,12 @@
 // as CIS `aa-cis/<env>/tripplanner-revalidate-hmac`): HMAC-SHA256(secret, "aa.tour-preview.v1"). This module checks the
 // shape, the signature and the expiry before any call to CIS, so a made-up or expired link costs no request; CIS checks
 // the same again and also the draft version (a change of the tour since the link was made: 410 preview_stale). With
-// the secret unset here, only the shape is checked and CIS decides. The token is never logged.
+// the secret unset here, only the shape is checked and CIS decides. A signed token claiming a life longer than the
+// lifetime setting's maximum (240 min) or issued more than 60 s in the future is refused like a bad signature (CIS does
+// the same). The app logs no request path; the Sentry reporter cuts the token to a 12-character prefix
+// (lib/sentryLite.ts); CloudFront / ALB access logs keep the full path for the link's lifetime (infrastructure).
+// Blast radius: whoever holds CATALOG_REVALIDATE_SECRET can mint preview tokens and read unpublished drafts, not only
+// purge the cache.
 //
 // No next/* import here (npm test runs it). Server only: it reads server env and uses node:crypto.
 
@@ -22,6 +27,10 @@ export const PREVIEW_SUBKEY_LABEL = "aa.tour-preview.v1";
 export const PREVIEW_TOKEN_RE = /^tp1\.[A-Za-z0-9_-]{16,400}\.[A-Za-z0-9_-]{43}$/;
 // Same default as the browse Lambda's CIS_PUBLIC_API_BASE (backend/config.py); the web task may set its own.
 export const DEFAULT_CIS_PUBLIC_API_BASE = "https://api-cis.lumiguides.it.com";
+// technical-constant: the max_value of CIS setting cis.content.manual_tour.preview_ttl_minutes (CIS 508), in seconds
+export const PREVIEW_MAX_LIFETIME_S = 240 * 60;
+// technical-constant: clock skew allowed between CIS (which issued the token) and this task
+export const PREVIEW_CLOCK_SKEW_S = 60;
 // technical-constant: how long the page waits for CIS before it shows the "not available" page
 export const PREVIEW_FETCH_TIMEOUT_MS = 8000;
 
@@ -65,25 +74,35 @@ function subkey(secret: string): Buffer {
   return createHmac("sha256", secret).update(PREVIEW_SUBKEY_LABEL).digest();
 }
 
-/** Shape, signature (when `secret` is set) and expiry of a preview token. `nowS`: unix seconds. Pure. */
-export function checkPreviewToken(
-  token: unknown, secret: string, nowS: number,
-): { ok: true; claims: PreviewClaims | null } | { ok: false; reason: "invalid" | "expired" } {
-  if (typeof token !== "string" || token.length > 512 || !PREVIEW_TOKEN_RE.test(token)) return { ok: false, reason: "invalid" };
-  if (!secret) return { ok: true, claims: null };
+type TokenCheck = { ok: true; claims: PreviewClaims | null } | { ok: false; reason: "invalid" | "expired" };
+
+/** The claims of a token whose HMAC (preview sub-key of `secret`) holds, else null. Pure. */
+function signedClaims(token: string, secret: string): PreviewClaims | null {
   const cut = token.lastIndexOf(".");
   const head = token.slice(0, cut);
   const expected = createHmac("sha256", subkey(secret)).update(head).digest();
   const given = Buffer.from(token.slice(cut + 1), "base64url");
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, reason: "invalid" };
-  let claims: PreviewClaims;
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(head.slice(4), "base64url").toString("utf8"));
-    claims = { tourId: String(data.t), version: String(data.v), expiresAt: Number(data.e), issuedAt: Number(data.i) };
+    return { tourId: String(data.t), version: String(data.v), expiresAt: Number(data.e), issuedAt: Number(data.i) };
   } catch {
-    return { ok: false, reason: "invalid" };
+    return null;
   }
-  if (!Number.isFinite(claims.expiresAt)) return { ok: false, reason: "invalid" };
+}
+
+/** A life no token CIS issues can have: not numbers, longer than the setting allows, or issued in the future. */
+function impossibleLife(c: PreviewClaims, nowS: number): boolean {
+  if (!Number.isFinite(c.expiresAt) || !Number.isFinite(c.issuedAt)) return true;
+  return c.expiresAt - c.issuedAt > PREVIEW_MAX_LIFETIME_S || c.issuedAt > nowS + PREVIEW_CLOCK_SKEW_S;
+}
+
+/** Shape, signature (when `secret` is set), lifetime and expiry of a preview token. `nowS`: unix seconds. Pure. */
+export function checkPreviewToken(token: unknown, secret: string, nowS: number): TokenCheck {
+  if (typeof token !== "string" || token.length > 512 || !PREVIEW_TOKEN_RE.test(token)) return { ok: false, reason: "invalid" };
+  if (!secret) return { ok: true, claims: null };
+  const claims = signedClaims(token, secret);
+  if (!claims || impossibleLife(claims, nowS)) return { ok: false, reason: "invalid" };
   if (nowS >= claims.expiresAt) return { ok: false, reason: "expired" };
   return { ok: true, claims };
 }

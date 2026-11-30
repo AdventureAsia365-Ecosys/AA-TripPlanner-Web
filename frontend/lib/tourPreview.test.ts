@@ -5,13 +5,16 @@
 //   4. the document becomes the tour page's TourDetail (no price, cover first, country slug);
 //   5. the page: noindex meta, no-store / noindex / no-referrer headers on /preview/*, robots, reserved slug, the view
 //      hides every booking and advisor action and the structured data in preview, the 404 of the segment.
+//   6. a signed token claiming an impossible life (> the setting max, issued in the future) is invalid;
+//   7. an error report never holds the token (Sentry URL and message keep a 12-character prefix);
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import nextConfig, { PREVIEW_PAGE_HEADERS } from "../next.config.mjs";
+import { buildEvent, redactPreviewToken } from "./sentryLite.ts";
 import {
-  PREVIEW_CONTRACT, checkPreviewToken, cisPreviewUrl, failureOf, formatPreviewExpiry, getTourPreview,
+  PREVIEW_CONTRACT, PREVIEW_MAX_LIFETIME_S, checkPreviewToken, cisPreviewUrl, failureOf, formatPreviewExpiry, getTourPreview,
   previewTourDetail, type TourPreviewDoc,
 } from "./tourPreview.ts";
 import { RESERVED_TENANT_SLUGS } from "./tenantSlug.ts";
@@ -146,4 +149,34 @@ test("5. the page is never indexed, cached or a tenant, and offers no booking", 
   assert.match(banner, /role="status" data-testid="preview-banner"/);
   assert.match(banner, /Preview — not published\./);
   assert.match(src("app/preview/tours/[token]/not-found.tsx"), /This preview link no longer works/);
+});
+
+function mint(claims: Record<string, unknown>, secret = SECRET): string {
+  const key = createHmac("sha256", secret).update("aa.tour-preview.v1").digest();
+  const head = `tp1.${Buffer.from(JSON.stringify({ n: "nonce-x", t: TOUR, v: "0123456789abcdef", ...claims })).toString("base64url")}`;
+  return `${head}.${createHmac("sha256", key).update(head).digest("base64url")}`;
+}
+
+test("6. a signed token with an impossible life is invalid (mirrors CIS verify)", () => {
+  const now = 1_999_998_200;
+  assert.equal(PREVIEW_MAX_LIFETIME_S, 240 * 60);
+  assert.deepEqual(checkPreviewToken(mint({ i: now, e: now + 240 * 60 + 1 }), SECRET, now), { ok: false, reason: "invalid" });
+  assert.deepEqual(checkPreviewToken(mint({ i: now + 61, e: now + 600 }), SECRET, now), { ok: false, reason: "invalid" });
+  assert.equal(checkPreviewToken(mint({ i: now, e: now + 240 * 60 }), SECRET, now).ok, true);
+  assert.equal(checkPreviewToken(mint({ i: now + 60, e: now + 600 }), SECRET, now).ok, true);
+  assert.deepEqual(checkPreviewToken(mint({ i: "x", e: now + 60 }), SECRET, now), { ok: false, reason: "invalid" });
+});
+
+test("7. an error report never holds the token", () => {
+  assert.equal(redactPreviewToken(`/preview/tours/${VECTOR}`), `/preview/tours/${VECTOR.slice(0, 12)}~redacted`);
+  assert.equal(redactPreviewToken("/preview/tours/[token]"), "/preview/tours/[token]");
+  const ev = buildEvent(new Error(`tour preview failed for ${VECTOR}`),
+    { path: `/preview/tours/${VECTOR}?x=1`, method: "GET", headers: {} },
+    { routePath: "/preview/tours/[token]", routeType: "render" }, {}) as {
+      request: { url: string }; tags: Record<string, string>; exception: { values: { value: string }[] } };
+  const text = JSON.stringify(ev);
+  assert.ok(!text.includes(VECTOR) && !text.includes(VECTOR.slice(VECTOR.lastIndexOf(".") + 1)));
+  assert.equal(ev.request.url, `/preview/tours/${VECTOR.slice(0, 12)}~redacted`);
+  assert.equal(ev.tags.route, "/preview/tours/[token]");
+  assert.match(ev.exception.values[0].value, /tp1\.eyJlIjoy~redacted/);
 });
