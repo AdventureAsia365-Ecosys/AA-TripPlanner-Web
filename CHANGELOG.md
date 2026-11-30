@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.18.0...v0.19.0) (2026-11-30)
+
+
+### Features
+
+* preview page for a hand-made tour before it is published ([#314](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/314)) ([3cb99cc](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/3cb99ccc90d08792a03dfaeca1de56dd1e00d9e3))
+
+
+### Performance Improvements
+
+* tour page read resolves the tour key before reading the full row ([#312](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/312)) ([6084cc8](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/6084cc8397128933b414085debac23a77e7863e8))
+
 ## [0.18.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.17.0...v0.18.0) (2026-11-29)
 
 
