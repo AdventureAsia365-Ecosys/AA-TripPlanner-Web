@@ -36,7 +36,9 @@ AA-CIS-App. What it shares with the rest of the ecosystem is a small set of AWS-
   tenant has its planner on `/{slug}/plan` of the same host (signed BFF tenant assertion), under its own brand, with
   its own tours and text (`catalog.v_tenant_tour_v1`, AA-1094) and its own tour pages `/{slug}/tours/{tour}`.
 - **Position**: a leaf product. It reads CIS content only through the `catalog.*` views (tours, places,
-  tour graph) that the CIS side owns, and it calls Bedrock for AI assembly. Nothing in the CIS content pipeline
+  tour graph) that the CIS side owns, and it calls Bedrock for AI assembly. One HTTP exception (AA-1181 b): the page
+  `/preview/tours/[token]` reads the draft of an unpublished hand-made tour from CIS (`GET /content/tour-previews/{token}`,
+  contract `catalog.tour.preview` v1) by a signed link a content writer makes in CIS. Nothing in the CIS content pipeline
   depends on TripPlanner — the arrow points one way (TripPlanner → shared/Bedrock), never back.
 - **Ownership split**: this repo owns its application code and its own schema (`tripplanner.*`).
   AWS resources it needs (Lambda plumbing, OIDC deploy role, cross-account Bedrock trust) are
@@ -297,6 +299,16 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   from a start date the traveller picks. noindex; the tenant page resolves and brands like `/{slug}/plan`.
 - `/tours/[slug]` and `/destinations/[country]`: Server Components with ISR (30 min, the browse
   CDN TTL), JSON-LD (`TouristTrip`, `TouristDestination`), `sitemap.xml`, `robots.txt`.
+- **Tour preview before publishing (AA-1181 b):** `/preview/tours/[token]` renders a hand-made tour that is not
+  published yet with the tour page's own body (`components/site/TourDetailView.tsx`, shared with `/tours/[slug]`), from
+  the draft CIS answers for a signed short-lived link (`lib/tourPreview.ts`). The token (`tp1.<payload>.<sig>`) is signed
+  by CIS with a sub-key of the purge secret (`HMAC-SHA256(CATALOG_REVALIDATE_SECRET, "aa.tour-preview.v1")`); the page
+  checks shape, signature and expiry before it calls CIS (`CIS_PUBLIC_API_BASE`, default the Dev CIS API host), CIS
+  checks again plus the draft version. A "Preview — not published" banner, no booking / planner / advisor action, no
+  price, no JSON-LD; rendered per request; `noindex` meta, `X-Robots-Tag: noindex`, `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer` on `/preview/*` (`next.config.mjs`), `/preview/` disallowed in `robots.txt`; `preview`
+  is a reserved tenant slug. An invalid, expired or stale link is the segment's friendly 404; CIS down is the retryable
+  error page.
 - **Preview until go-live (TL-24, S262):** every deployment, the Dev host included, is a preview unless its runtime
   env sets `SITE_INDEXING=on` (`frontend/lib/siteMode.ts`): root-layout robots `noindex, nofollow`, an `X-Robots-Tag:
   noindex, nofollow` header on every response (`next.config.mjs`), `robots.txt` without the sitemap line (crawl rules

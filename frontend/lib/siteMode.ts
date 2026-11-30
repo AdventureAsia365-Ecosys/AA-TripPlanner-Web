@@ -33,6 +33,7 @@ export function layoutRobots(live: boolean): { index: false; follow: false } | u
  * still fetch the pages and read their noindex (a Disallow would hide the noindex and leave known URLs listed).
  */
 export function robotsFor(live: boolean, baseUrl: string): MetadataRoute.Robots {
-  const rules = [{ userAgent: "*", allow: "/", disallow: ["/api/", "/plan"] }];
+  // AA-1181 (b): /preview/ holds signed, short-lived links to unpublished tours (also noindex on the page and header).
+  const rules = [{ userAgent: "*", allow: "/", disallow: ["/api/", "/plan", "/preview/"] }];
   return live ? { rules, sitemap: `${baseUrl}/sitemap.xml` } : { rules };
 }

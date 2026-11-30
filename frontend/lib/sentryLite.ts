@@ -41,8 +41,20 @@ const JWT = /\beyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*/g;
 const SECRET_PARAM =
   /\b((?:api_?key|apikey|access_token|refresh_token|id_token|token|key|password|secret|code)=)[^&\s'"]+/gi;
 
-export function scrubText(text: string): string {
+// AA-1181 (b): a preview link's signed token (in /preview/tours/<token>, or bare) opens an unpublished tour until it
+// expires: an error report keeps its first 12 characters only (the CIS log scrubber does the same).
+const PREVIEW_PATH = /(\/(?:preview\/tours|content\/tour-previews)\/)([^/?#\s"'[][^/?#\s"']*)/g;
+const PREVIEW_TOKEN = /\btp1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{20,}/g;
+export const PREVIEW_TOKEN_KEEP = 12;
+
+export function redactPreviewToken(text: string): string {
   return text
+    .replace(PREVIEW_PATH, (_m, head: string, token: string) => `${head}${token.slice(0, PREVIEW_TOKEN_KEEP)}~redacted`)
+    .replace(PREVIEW_TOKEN, (m) => `${m.slice(0, PREVIEW_TOKEN_KEEP)}~redacted`);
+}
+
+export function scrubText(text: string): string {
+  return redactPreviewToken(text)
     .replace(JWT, "[jwt]")
     .replace(BEARER, (_m, kind: string) => `${kind} [Filtered]`)
     .replace(SECRET_PARAM, (_m, k: string) => `${k}***`)
@@ -119,7 +131,7 @@ export function buildEvent(
     release: env.SENTRY_RELEASE || "unknown",
     tags,
     // Path only: the query string can hold search text or ids.
-    request: { method: request.method, url: request.path.split("?")[0] },
+    request: { method: request.method, url: redactPreviewToken(request.path.split("?")[0]) },
     exception: {
       values: [
         {

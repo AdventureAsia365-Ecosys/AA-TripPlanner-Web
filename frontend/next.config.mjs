@@ -59,6 +59,15 @@ export function previewHeaders(env = process.env) {
 }
 const PHOTO_PROXY_PREFIX = "/photo-cdn";
 
+// AA-1181 (b) — /preview/tours/<token> (a hand-made tour before it is published, by a signed short-lived link): never
+// indexed, never stored by a cache, and the token in the URL never leaves in a Referer. Listed after the site-wide
+// rule, so these values win for the same header names (Next applies the later match), live site included.
+export const PREVIEW_PAGE_HEADERS = [
+  { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+  { key: "Cache-Control", value: "private, no-store, max-age=0" },
+  { key: "Referrer-Policy", value: "no-referrer" },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -67,7 +76,10 @@ const nextConfig = {
   // default output. Same switch as the AA-Booking and AA-CIS-App admin images.
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" } : {}),
   async headers() {
-    return [{ source: "/(.*)", headers: [...SECURITY_HEADERS, ...previewHeaders()] }];
+    return [
+      { source: "/(.*)", headers: [...SECURITY_HEADERS, ...previewHeaders()] },
+      { source: "/preview/:path*", headers: PREVIEW_PAGE_HEADERS },
+    ];
   },
   async rewrites() {
     return [{ source: `${PHOTO_PROXY_PREFIX}/:path*`, destination: `${PHOTO_CDN_ORIGIN}/:path*` }];

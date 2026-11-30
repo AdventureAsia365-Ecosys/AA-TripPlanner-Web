@@ -32,7 +32,7 @@ test("a preview asks robots not to index or follow; the live site leaves it to e
 });
 
 test("robots.txt keeps the crawl rules on a preview but lists the sitemap only on the live site", () => {
-  const rules = [{ userAgent: "*", allow: "/", disallow: ["/api/", "/plan"] }];
+  const rules = [{ userAgent: "*", allow: "/", disallow: ["/api/", "/plan", "/preview/"] }];
   assert.deepEqual(robotsFor(true, BASE), { rules, sitemap: `${BASE}/sitemap.xml` });
   assert.deepEqual(robotsFor(false, BASE), { rules });
   // Never a site-wide Disallow: crawlers must reach a page to read its noindex.
