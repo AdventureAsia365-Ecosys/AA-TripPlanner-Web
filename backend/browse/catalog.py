@@ -66,6 +66,7 @@ TOUR_CARDS_SQL = f"""
       AND t.lifecycle_stage IS DISTINCT FROM '{HIDDEN_LIFECYCLE}'
 """
 
+# S299 (C4.3 W49): key first (narrow InitPlan), then the row by tour_id; docs/implementation-notes/S299-browse-perf.md
 TOUR_BY_SLUG_SQL = """
     SELECT t.source_system, t.source_id, t.tour_id::text AS tour_id, t.source_version, t.sku, t.slug,
            t.title, t.subtitle, t.summary, t.description, t.highlights, t.country, t.duration_raw,
@@ -73,9 +74,8 @@ TOUR_BY_SLUG_SQL = """
            t.lifecycle_stage, t.itinerary_text, t.cover_photo_path, t.photo_count, t.published_at,
            t.updated_at, t.content_hash, t.text_updated_at
     FROM catalog.v_tour t
-    WHERE t.slug = $1 OR left(replace(t.source_id, '-', ''), 8) = $2
-    ORDER BY (t.slug = $1) DESC
-    LIMIT 1
+    WHERE t.tour_id = (SELECT k.tour_id FROM catalog.v_tour k WHERE k.slug = $1
+                       OR left(replace(k.source_id, '-', ''), 8) = $2 ORDER BY (k.slug = $1) DESC LIMIT 1)
 """
 
 # AA-1040: catalog.v_tour.text_updated_at (CIS 359) is when the served Master text last changed (the Master row's
