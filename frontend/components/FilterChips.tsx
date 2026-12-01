@@ -45,6 +45,7 @@ export default function FilterChips() {
     clearSearch,
     searching,
     searchResults,
+    searchResultQuery,
     searchNotice,
     countries,
     setPreviewCountry,
@@ -163,7 +164,7 @@ export default function FilterChips() {
 
         <SearchResultBanner
           count={resultCount}
-          text={text}
+          text={searchResultQuery}
           onClearText={() => setText("")}
           onPickActivity={(a) => {
             setText("");

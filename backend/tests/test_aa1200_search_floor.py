@@ -73,7 +73,8 @@ async def test_gibberish_below_the_floor_is_no_match_and_the_log_has_no_query_te
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
     gap = next(x for x in lines if x["evt"] == "search_no_match")
     assert gap["ranking"] == "semantic" and gap["candidates"] == 2 and gap["best_similarity"] == 0.27
-    assert gap["min_similarity"] == 0.35 and gap["country"] == "Nepal" and gap["words"] == 1
+    assert gap["min_similarity"] == 0.35 and gap["country_filter"] is True and gap["words"] == 1
+    assert "Nepal" not in json.dumps(gap)                              # free text from the URL is never logged
     assert not any("zzqxw" in json.dumps(x) for x in lines)
 
 
@@ -100,3 +101,11 @@ async def test_keyword_ranking_with_no_row_is_no_match(capsys):
     out = await search_mod.keyword_search("zzqxw", BrowseFilters(), pool=Pool([]), reason="budget_cap")
     assert out == {"destinations": [], "ranking": "keyword", "match": "none"}
     assert "zzqxw" not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_keyword_ranking_with_no_usable_term_is_no_match_too(capsys):
+    # One-letter words only: no ILIKE term, so nothing is searched; same answer and the same content-gap line.
+    out = await search_mod.keyword_search("a b", BrowseFilters(), pool=Pool([]), reason="budget_cap")
+    assert out == {"destinations": [], "ranking": "keyword", "match": "none"}
+    assert any('"evt": "search_no_match"' in x for x in capsys.readouterr().out.splitlines())

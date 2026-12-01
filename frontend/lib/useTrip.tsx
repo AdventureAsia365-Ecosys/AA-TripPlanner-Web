@@ -52,6 +52,8 @@ interface TripState {
   // Semantic search: when searchResults is non-null the map shows this
   // ranked set instead of tiles-by-bounds; null means "browse mode".
   searchQuery: string;
+  // AA-1200: the words that produced searchResults (the box can already hold newer words while a search runs).
+  searchResultQuery: string;
   searchResults: DestinationPin[] | null;
   searching: boolean;
   // AA-1015: set when this visitor reached the search limit (429) or the bot check refused the search (403);
@@ -189,6 +191,9 @@ export function TripProvider({
   const [narrationNotice, setNarrationNotice] = useState<AiNoticeKey | null>(null);
   const [narrating, setNarrating] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchResultQuery, setSearchResultQuery] = useState<string>("");
+  // AA-1200: only the latest search may set the results (an older answer arriving late is dropped).
+  const searchSeq = useRef(0);
   const [searchResults, setSearchResults] = useState<DestinationPin[] | null>(
     null,
   );
@@ -451,25 +456,34 @@ export function TripProvider({
     const query = q.trim();
     setSearchQuery(q);
     if (!query) {
+      searchSeq.current++;
+      setSearchResultQuery("");
       setSearchResults(null);
       setSearching(false);
       return;
     }
     setSearching(true);
+    const seq = ++searchSeq.current;
     try {
       // Semantic search is ranked within the active closed-enum filters
       // (activity/intensity/season/country) — pass the current filters.
       const { pins, notice } = await api.search(query, override ?? filtersRef.current);
+      if (seq !== searchSeq.current) return;
       // AA-1015: over the search limit, or refused by the bot check, the map keeps what it shows and a calm line says
       // why (no empty result).
       setSearchNotice(notice);
-      if (!notice) setSearchResults(pins);
+      if (!notice) {
+        setSearchResults(pins);
+        setSearchResultQuery(query);
+      }
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   }, []);
 
   const clearSearch = useCallback(() => {
+    searchSeq.current++;
+    setSearchResultQuery("");
     setSearchNotice(null);
     setSearchQuery("");
     setSearchResults(null);
@@ -543,6 +557,7 @@ export function TripProvider({
     narrationSource,
     narrationNotice,
     searchQuery,
+    searchResultQuery,
     searchResults,
     searching,
     searchNotice,
@@ -591,6 +606,7 @@ export function TripProvider({
     narrationSource,
     narrationNotice,
     searchQuery,
+    searchResultQuery,
     searchResults,
     searching,
     searchNotice,

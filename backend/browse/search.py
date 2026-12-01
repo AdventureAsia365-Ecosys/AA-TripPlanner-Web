@@ -260,11 +260,13 @@ def best_similarity(rows: list) -> Optional[float]:
 
 def log_no_match(q: str, filters: BrowseFilters, *, ranking: str, candidates: int, best: Optional[float],
                  floor: Optional[float]) -> None:
-    """AA-1200: one content-gap line per search that showed nothing. Filters, counts and scores only, no query text."""
+    """AA-1200: one content-gap line per search that showed nothing. Closed-enum filters, counts and scores only: no
+    query text, and the country only as "a country filter was on" (it is free text from the URL, not a closed enum)."""
     words = len(_WORD_RE.findall(llm_gateway.normalise_query(q or "")))
     observability.emit("search_no_match", ranking=ranking, words=words, query_len_chars=len((q or "").strip()),
-                       country=filters.country, activity=filters.activity, intensity_level=filters.intensity_level,
-                       season=filters.season, candidates=candidates, best_similarity=best, min_similarity=floor)
+                       country_filter=filters.country is not None, activity=filters.activity,
+                       intensity_level=filters.intensity_level, season=filters.season, candidates=candidates,
+                       best_similarity=best, min_similarity=floor)
 
 
 async def _with_conn(pool: _Pool, fn: Callable[[Any], Any]) -> Any:
@@ -340,7 +342,8 @@ async def keyword_search(q: str, filters: BrowseFilters, *, pool: _Pool,
     terms = keyword_terms(q)
     if not terms:
         _log_embed("fallback", reason)
-        return {"destinations": [], "ranking": "keyword"}
+        log_no_match(q, filters, ranking="keyword", candidates=0, best=None, floor=None)
+        return {"destinations": [], "ranking": "keyword", "match": "none"}
     sql, filter_params = keyword_sql(filters, limit)
     rows = await pool.fetch(sql, terms, *filter_params)
     _log_embed("fallback", reason)

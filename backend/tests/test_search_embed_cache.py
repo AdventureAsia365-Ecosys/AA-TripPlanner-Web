@@ -274,7 +274,7 @@ async def test_keyword_fallback_with_no_usable_term_returns_empty_keyword_result
     pool = Pool()
     out = await search_mod.search("a", BrowseFilters(), pool=pool)   # embedded, then no 2+ char word
     assert gateway["embeds"] == ["a"]
-    assert out == {"destinations": [], "ranking": "keyword"}
+    assert out == {"destinations": [], "ranking": "keyword", "match": "none"}   # AA-1200
     assert not any("best_score" in q for q, _ in pool.calls)
 
 
