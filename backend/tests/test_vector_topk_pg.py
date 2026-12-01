@@ -224,10 +224,11 @@ FILTER_CASES = [
 ]
 
 
-async def _new_search(conn, q: str, f: BrowseFilters, limit: int) -> list:
+async def _new_search(conn, q: str, f: BrowseFilters, limit: int, floor: float = 0.0) -> list:
+    # AA-1200: floor 0 = the ranking alone (the similarity floor of the settings is tested on its own below).
     vec = [float(x) for x in q.strip("[]").split(",")]
     return (await search_mod.search("x", f, pool=conn, embedder=lambda _q: vec,
-                                    limit=limit))["destinations"]
+                                    limit=limit, floor=floor))["destinations"]
 
 
 async def _exact_plans(conn) -> None:
@@ -246,6 +247,25 @@ async def test_search_matches_the_full_scan_aggregate(db):
                 new = await _new_search(conn, q, f, limit)
                 assert [str(r["id"]) for r in old] == [d["id"] for d in new], (f, limit)
                 assert [r["component_count"] for r in old] == [d["component_count"] for d in new]
+
+
+async def test_the_similarity_floor_drops_the_low_similarity_destinations(db):
+    """AA-1200: with a floor, the answer is the full-scan ranking minus the destinations whose best similarity
+    (1 - distance) is under it; a floor above every similarity answers match none."""
+    conn, ctx = db
+    await _exact_plans(conn)
+    q = ctx["queries"][0]
+    old = await _full_scan_search(conn, q, BrowseFilters(), 60)
+    sims = [1.0 - float(r["best_distance"]) for r in old]
+    floor = sorted(sims)[len(sims) // 2]                   # the median: about half of the destinations stay
+    kept = [str(r["id"]) for r, s in zip(old, sims) if s >= floor]
+    assert 0 < len(kept) < len(old)
+    new = await _new_search(conn, q, BrowseFilters(), 60, floor=floor)
+    assert [d["id"] for d in new] == kept
+    vec = [float(x) for x in q.strip("[]").split(",")]
+    none = await search_mod.search("x", BrowseFilters(), pool=conn, embedder=lambda _q: vec, limit=60,
+                                   floor=max(sims) + 0.01)
+    assert none["destinations"] == [] and none["match"] == "none"
 
 
 # AA-995: how far the HNSW answer may sit from the exact one. The fixture's top destinations of a query are packed
@@ -303,7 +323,7 @@ async def test_inactive_and_deleted_tours_are_never_ranked(db):
         WHERE NOT c.live LIMIT 1""")
     vec = [float(x) for x in row["e"].strip("[]").split(",")]
     new = (await search_mod.search("x", BrowseFilters(), pool=conn, embedder=lambda _q: vec,
-                                   limit=60))["destinations"]
+                                   limit=60, floor=0.0))["destinations"]
     old = await _full_scan_search(conn, row["e"], BrowseFilters(), 60)
     assert [d["id"] for d in new] == [str(r["id"]) for r in old]
     # its destination still has active components, so it may appear — but with the active count

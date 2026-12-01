@@ -186,7 +186,9 @@ async def search(
     embedder: Optional[Embedder] = None,
     limit: int = SEARCH_LIMIT,
     lang: Optional[str] = None,
+    floor: Optional[float] = None,
 ) -> dict:
+    """``floor`` overrides the similarity floor of the settings (tests: 0 = every nearest place, the ranking alone)."""
     # Nothing to rank: empty, whitespace or punctuation/format characters only (e.g. "?!", a
     # zero-width space). Answer without a model call, so such requests never spend the shared
     # Cohere quota or write a failed llm_call_log row (AA-856).
@@ -220,7 +222,7 @@ async def search(
         return rows
 
     rows = await _with_conn(pool, _run)
-    floor = min_similarity(lang)
+    floor = min_similarity(lang) if floor is None else floor
     kept = above_floor(rows, floor)
     out: dict = {"destinations": [_dest(r) for r in kept], "ranking": "semantic"}
     if not kept:
