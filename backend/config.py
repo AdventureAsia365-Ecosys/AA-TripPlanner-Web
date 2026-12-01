@@ -312,6 +312,11 @@ TP_CONNECTION_SHARE_ENFORCE = False
 # list (the CRM stopped refreshing: locked, deleted, unreachable) hides every price of the agency. The fallback when
 # the setting cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
 AGENCY_PRICES_STALE_HOURS = 6
+# AA-1200 (CIS 511: setting tripplanner.search.min_similarity): the planner search drops a place whose best cosine
+# similarity to the visitor's words (1 - distance) is below this floor, and answers "nothing matched" when none is left
+# (random letters scored at most 0.28 on Dev, real queries 0.44+ at the top, 01/12/2026). 0 = no floor. The fallback
+# when the setting cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
+SEARCH_MIN_SIMILARITY = 0.35
 # Sent by the BFF (web task) with the traveller's address and whether a traveller session is signed in. Trusted ONLY
 # when the request also carries the right x-tripplanner-key (only the BFF has it); otherwise ignored.
 CLIENT_IP_HEADER = "x-tp-client-ip"

@@ -226,7 +226,7 @@ async def test_other_bedrock_error_falls_back_without_cooldown(gateway, capsys):
     gateway["fail"] = "AccessDeniedException: not authorized"
     pool = Pool()
     out = await search_mod.search("beach", BrowseFilters(), pool=pool)
-    assert out == {"destinations": [], "ranking": "keyword"}
+    assert out == {"destinations": [], "ranking": "keyword", "match": "none"}   # AA-1200: nothing matched
     assert _evts(capsys)[-1]["reason"] == "embed_error"
     assert search_mod._throttled_until == 0.0
 

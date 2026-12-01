@@ -76,7 +76,8 @@ interface TripState {
   previewCountry: string | null;
   setPreviewCountry: (country: string | null) => void;
   setFilters: (f: BrowseFilters) => void;
-  runSearch: (q: string) => Promise<void>;
+  // AA-1200: `filters` re-runs the search under other filters at once (the empty state's "search all countries").
+  runSearch: (q: string, filters?: BrowseFilters) => Promise<void>;
   clearSearch: () => void;
   add: (componentId: string) => Promise<void>;
   remove: (componentId: string) => Promise<void>;
@@ -446,7 +447,7 @@ export function TripProvider({
     if (undoOrder) await saveOrder(undoOrder, true);
   }, [undoOrder, saveOrder]);
 
-  const runSearch = useCallback(async (q: string) => {
+  const runSearch = useCallback(async (q: string, override?: BrowseFilters) => {
     const query = q.trim();
     setSearchQuery(q);
     if (!query) {
@@ -458,7 +459,7 @@ export function TripProvider({
     try {
       // Semantic search is ranked within the active closed-enum filters
       // (activity/intensity/season/country) — pass the current filters.
-      const { pins, notice } = await api.search(query, filtersRef.current);
+      const { pins, notice } = await api.search(query, override ?? filtersRef.current);
       // AA-1015: over the search limit, or refused by the bot check, the map keeps what it shows and a calm line says
       // why (no empty result).
       setSearchNotice(notice);
