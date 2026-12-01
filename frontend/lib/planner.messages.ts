@@ -39,6 +39,7 @@ export const PLANNER = defineMessages(
     chat: "Chat",
     // components/Header.tsx (the agency bar)
     tripPlanner: "Trip Planner",
+    skipToPlanner: "Skip to the planner",
     legalAndDisplay: "Legal and display",
     // components/AiLabel.tsx AI_AGENCY_EXPLANATION (the English source stays there for the agency's other pages)
     aiAgencyExplanation:
@@ -57,6 +58,7 @@ export const PLANNER = defineMessages(
     explore: "Khám phá",
     chat: "Trò chuyện",
     tripPlanner: "Lập kế hoạch chuyến đi",
+    skipToPlanner: "Bỏ qua tới phần lập kế hoạch",
     legalAndDisplay: "Pháp lý và hiển thị",
     aiAgencyExplanation:
       "Mô tả tour trên trang này được viết với sự hỗ trợ của AI và điều chỉnh theo phong cách của đại lý; đại lý có " +
