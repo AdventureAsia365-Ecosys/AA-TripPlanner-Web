@@ -153,8 +153,11 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
   if (!isMobile) {
     return (
       <div style={{ display: "flex", flexDirection: "column", height: "100vh", width: "100vw" }}>
+        {/* AA-1199 (S300 audit F13 / Q6): a skip link past the agency bar, and the page's one h1 (visually hidden). */}
+        <a href="#planner-main" className="tp-skip">{t("skipToPlanner")}</a>
         <Header agency={agency} />
-        <main className="overflow-hidden" style={{ display: "flex", flex: 1, minHeight: 0 }}>
+        <main id="planner-main" tabIndex={-1} className="overflow-hidden" style={{ display: "flex", flex: 1, minHeight: 0 }}>
+          <h1 className="sr-only">{t("tripPlanner")}</h1>
           <section style={{ position: "relative", flex: 1, height: "100%" }}>
             {mapArea}
           </section>
@@ -181,8 +184,11 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
   // (map hidden with visibility, not unmounted) so Mapbox keeps its canvas.
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", width: "100vw" }}>
+      {/* AA-1199 (S300 audit F13 / Q6): a skip link past the agency bar, and the page's one h1 (visually hidden). */}
+      <a href="#planner-main" className="tp-skip">{t("skipToPlanner")}</a>
       <Header agency={agency} />
-      <main className="overflow-hidden" style={{ position: "relative", flex: 1, minHeight: 0 }}>
+      <main id="planner-main" tabIndex={-1} className="overflow-hidden" style={{ position: "relative", flex: 1, minHeight: 0 }}>
+        <h1 className="sr-only">{t("tripPlanner")}</h1>
         <section
           style={{
             position: "absolute",
