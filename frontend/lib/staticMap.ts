@@ -11,6 +11,15 @@ export const PIN_AREA = "9aa0a6";
 export const MAX_PINS = 25; // keeps the URL well under Mapbox's 8192-char limit
 export const MAX_URL = 8192;
 
+// AA-1181 (S300) — the Referrer-Policy of the map <img> itself. The public Mapbox token is URL-restricted: Mapbox answers
+// 403 when the request carries no Referer from the site. /preview/tours/<token> sets Referrer-Policy no-referrer for the
+// whole page (next.config.mjs PREVIEW_PAGE_HEADERS + the page's referrer meta) so the token in its path never leaves;
+// that also stripped the origin from the map request and the preview map never loaded. An element's referrerpolicy
+// overrides the document policy, and "strict-origin" sends only the origin (https://<host>/, never the path, never on an
+// HTTPS -> HTTP downgrade), which is what the token restriction checks. Published pages already send only the origin
+// cross-origin (site-wide strict-origin-when-cross-origin), so for them nothing changes.
+export const STATIC_MAP_REFERRER_POLICY = "strict-origin" as const;
+
 export interface StaticLine {
   name: string | null;
   coords: Coord[];
