@@ -7,6 +7,8 @@
 //      hides every booking and advisor action and the structured data in preview, the 404 of the segment.
 //   6. a signed token claiming an impossible life (> the setting max, issued in the future) is invalid;
 //   7. an error report never holds the token (Sentry URL and message keep a 12-character prefix);
+//   8. the static map still loads on a preview: the map image sends only the origin (referrerPolicy strict-origin, the
+//      Mapbox token is URL-restricted) on preview and published pages alike, while the page stays no-referrer;
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -19,6 +21,7 @@ import {
 } from "./tourPreview.ts";
 import { RESERVED_TENANT_SLUGS } from "./tenantSlug.ts";
 import { robotsFor } from "./siteMode.ts";
+import { STATIC_MAP_REFERRER_POLICY } from "./staticMap.ts";
 
 const SECRET = "vector-secret-aa1181";
 const TOUR = "11111111-1111-4111-8111-111111111111";
@@ -179,4 +182,29 @@ test("7. an error report never holds the token", () => {
   assert.equal(ev.request.url, `/preview/tours/${VECTOR.slice(0, 12)}~redacted`);
   assert.equal(ev.tags.route, "/preview/tours/[token]");
   assert.match(ev.exception.values[0].value, /tp1\.eyJlIjoy~redacted/);
+});
+
+test("8. the static map loads on a preview: origin-only Referer on the map image, page stays no-referrer", async () => {
+  // Mapbox's URL restriction needs the site's origin; strict-origin sends https://<host>/ only, never the token path.
+  assert.equal(STATIC_MAP_REFERRER_POLICY, "strict-origin");
+  const map = src("components/site/StaticMap.tsx");
+  assert.match(map, /<NearViewImage\s+src=\{url\}[^>]*\sreferrerPolicy=\{STATIC_MAP_REFERRER_POLICY\}[^>]*\/>/);
+  // NearViewImage keeps referrerPolicy in ...rest and spreads it on both the lazy <img> and its <noscript> copy.
+  const img = src("components/site/NearViewImage.tsx");
+  assert.match(img, /export default function NearViewImage\(\{ src, alt, className, \.\.\.rest \}: NearViewImageProps\)/);
+  assert.doesNotMatch(img, /referrerPolicy/, "NearViewImage must not set or drop referrerPolicy itself");
+  assert.equal([...img.matchAll(/<img\b[^>]*\{\.\.\.rest\}/g)].length, 2, "both <img> elements spread ...rest");
+  // One map for both pages: TourDetailView renders the same StaticMap with no preview branch around it (published tour
+  // and preview), and the destination page uses the same component.
+  const view = src("components/site/TourDetailView.tsx");
+  assert.match(view, /\{\(points\.length > 0 \|\| lines\.length > 0\) && \(\s*<section[^>]*aria-labelledby="route-map">/);
+  assert.match(view, /<StaticMap points=\{points\} lines=\{lines\} route /);
+  assert.match(src("app/destinations/[country]/page.tsx"), /<StaticMap points=\{points\}/);
+  // The page-level policy on /preview/* is unchanged: header and meta both no-referrer.
+  const h = new Map(PREVIEW_PAGE_HEADERS.map(({ key, value }) => [key, value]));
+  assert.equal(h.get("Referrer-Policy"), "no-referrer");
+  const rules = (await nextConfig.headers?.()) ?? [];
+  const preview = rules.find((r) => r.source === "/preview/:path*") as { headers: { key: string; value: string }[] };
+  assert.ok(preview.headers.some((x) => x.key === "Referrer-Policy" && x.value === "no-referrer"));
+  assert.match(src("app/preview/tours/[token]/page.tsx"), /referrer: "no-referrer",/);
 });
