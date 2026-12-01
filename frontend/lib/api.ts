@@ -174,14 +174,17 @@ export async function fetchByCountry(
 // `notice` (AA-1015): this visitor reached the per-IP search limit (429) or the bot check refused the request (403
 // bot_check_failed, or (AA-1038) the web ACL challenged it: HTTP 202, never parsed as an answer; the planner then
 // reloads itself once per 5 minutes for a new token); the caller keeps what the map shows and says why. Search has its own path for the bot check.
+// AA-1200: `lang` is the planner's language; the backend picks its search similarity floor by it (Vietnamese queries
+// score lower against the catalogue, so they have their own setting).
 export async function search(
   q: string,
   filters: BrowseFilters,
+  lang: "en" | "vi" = "en",
 ): Promise<{ pins: DestinationPin[]; notice: AiNoticeKey | null }> {
   const qs = filterParams(filters);
   // AA-1038 slice 3: a /{slug} planner names its tenant on search too (its AI budget), via tenantFetch.
   const res = await throughWafEdge(() => tenantFetch(
-    `${SEARCH_PATH}?q=${encodeURIComponent(q)}&${qs}`,
+    `${SEARCH_PATH}?q=${encodeURIComponent(q)}&lang=${lang}&${qs}`,
   ));
   if (isWafChallenge(res)) return { pins: [], notice: "botCheck" };
   if (res.status === 429) return { pins: [], notice: limitNotice("search") };

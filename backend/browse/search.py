@@ -185,6 +185,7 @@ async def search(
     pool: _Pool,
     embedder: Optional[Embedder] = None,
     limit: int = SEARCH_LIMIT,
+    lang: Optional[str] = None,
 ) -> dict:
     # Nothing to rank: empty, whitespace or punctuation/format characters only (e.g. "?!", a
     # zero-width space). Answer without a model call, so such requests never spend the shared
@@ -219,7 +220,7 @@ async def search(
         return rows
 
     rows = await _with_conn(pool, _run)
-    floor = min_similarity()
+    floor = min_similarity(lang)
     kept = above_floor(rows, floor)
     out: dict = {"destinations": [_dest(r) for r in kept], "ranking": "semantic"}
     if not kept:
@@ -228,9 +229,14 @@ async def search(
     return out
 
 
-def min_similarity() -> float:
-    """The floor in force (setting tripplanner.search.min_similarity; the last settings snapshot, never the database)."""
-    return float(settings.get(settings.SEARCH_MIN_SIMILARITY))    # never raises: the code default as fallback
+LANGS = ("en", "vi")
+
+
+def min_similarity(lang: Optional[str] = None) -> float:
+    """The floor in force for the planner's language (settings tripplanner.search.min_similarity, English and any other
+    value, and tripplanner.search.min_similarity_vi; the last settings snapshot, never the database)."""
+    key = settings.SEARCH_MIN_SIMILARITY_VI if lang == "vi" else settings.SEARCH_MIN_SIMILARITY
+    return float(settings.get(key))    # never raises: the code default as fallback
 
 
 def _similarity(r: Any) -> Optional[float]:

@@ -241,7 +241,11 @@ async def route(
                 return _resp(429, ratelimit.limited_body(decision),
                              ratelimit.limited_headers(decision, _NO_STORE_HEADERS))
         # AA-642 S0: a refused model call (cap, spend or route unreadable) is a keyword ranking, never 503.
-        data = await search_mod.search(q or "", filters, pool=pool)
+        lang = query.get("lang")
+        if isinstance(lang, list):
+            lang = lang[0] if lang else None
+        # AA-1200: the planner's language picks the similarity floor (anything but "vi" is the default floor).
+        data = await search_mod.search(q or "", filters, pool=pool, lang=lang if lang in search_mod.LANGS else None)
         return _resp(200, data, _NO_STORE_HEADERS)
 
     return _resp(404, {"error": "not found"}, _NO_STORE_HEADERS)

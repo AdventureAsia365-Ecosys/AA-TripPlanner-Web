@@ -79,7 +79,8 @@ interface TripState {
   setPreviewCountry: (country: string | null) => void;
   setFilters: (f: BrowseFilters) => void;
   // AA-1200: `filters` re-runs the search under other filters at once (the empty state's "search all countries").
-  runSearch: (q: string, filters?: BrowseFilters) => Promise<void>;
+  // `lang` is the planner's language (the backend's similarity floor for that language).
+  runSearch: (q: string, filters?: BrowseFilters, lang?: "en" | "vi") => Promise<void>;
   clearSearch: () => void;
   add: (componentId: string) => Promise<void>;
   remove: (componentId: string) => Promise<void>;
@@ -452,7 +453,7 @@ export function TripProvider({
     if (undoOrder) await saveOrder(undoOrder, true);
   }, [undoOrder, saveOrder]);
 
-  const runSearch = useCallback(async (q: string, override?: BrowseFilters) => {
+  const runSearch = useCallback(async (q: string, override?: BrowseFilters, lang?: "en" | "vi") => {
     const query = q.trim();
     setSearchQuery(q);
     if (!query) {
@@ -467,7 +468,7 @@ export function TripProvider({
     try {
       // Semantic search is ranked within the active closed-enum filters
       // (activity/intensity/season/country) — pass the current filters.
-      const { pins, notice } = await api.search(query, override ?? filtersRef.current);
+      const { pins, notice } = await api.search(query, override ?? filtersRef.current, lang);
       if (seq !== searchSeq.current) return;
       // AA-1015: over the search limit, or refused by the bot check, the map keeps what it shows and a calm line says
       // why (no empty result).

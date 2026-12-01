@@ -53,7 +53,8 @@ export default function FilterChips() {
   const t = usePlannerT(FILTERS);
   const label = (v: string) => t("value", v);
   // AA-1160: English values read as titles ("cultural heritage" -> "Cultural Heritage"); Vietnamese keeps its case.
-  const caps = usePlannerLang() === "vi" ? "" : "capitalize";
+  const plannerLang = usePlannerLang();
+  const caps = plannerLang === "vi" ? "" : "capitalize";
   const [open, setOpen] = useState(true);
   const [text, setText] = useState("");
   // Country picker is a custom listbox (not a native <select>) so hovering a
@@ -66,13 +67,13 @@ export default function FilterChips() {
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      if (text.trim()) runSearch(text);
+      if (text.trim()) runSearch(text, undefined, plannerLang);
       else clearSearch();
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [text, runSearch, clearSearch]);
+  }, [text, runSearch, clearSearch, plannerLang]);
 
   // Close the country listbox on an outside click, and drop any hover-preview
   // highlight so the map returns to the selected country.
@@ -173,7 +174,7 @@ export default function FilterChips() {
           onSearchAllCountries={filters.country ? () => {
             const all = { ...filters, country: undefined };
             setFilters(all);
-            void runSearch(text, all);
+            void runSearch(text, all, plannerLang);
           } : undefined}
           excludeActivity={filters.activity}
         />

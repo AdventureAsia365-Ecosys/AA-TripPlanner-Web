@@ -52,7 +52,34 @@ def _embed(_q):
 
 def test_the_fallback_is_the_cis_seed():
     settings.invalidate()
-    assert config.SEARCH_MIN_SIMILARITY == 0.35 == search_mod.min_similarity()
+    assert config.SEARCH_MIN_SIMILARITY == 0.35 == search_mod.min_similarity() == search_mod.min_similarity("en")
+    assert config.SEARCH_MIN_SIMILARITY_VI == 0.30 == search_mod.min_similarity("vi")
+    assert search_mod.min_similarity("xx") == 0.35                      # any other value: the default floor
+
+
+@pytest.mark.asyncio
+async def test_a_vietnamese_query_uses_the_vietnamese_floor():
+    # Dev 01/12/2026: a real Vietnamese query can top out at 0.324, under the English floor but over the Vietnamese one.
+    settings.invalidate()
+    pool = Pool([_row("a", 0.676), _row("b", 0.75)])                    # similarity 0.324, 0.25
+    vi = await search_mod.search("biển đẹp", BrowseFilters(), pool=pool, embedder=_embed, lang="vi")
+    en = await search_mod.search("biển đẹp", BrowseFilters(), pool=pool, embedder=_embed, lang="en")
+    assert [d["id"] for d in vi["destinations"]] == ["a"] and en["match"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_the_handler_passes_only_a_known_language(monkeypatch):
+    from backend.browse import handler as h
+    seen = []
+
+    async def fake_search(q, filters, *, pool, lang=None, **kw):
+        seen.append(lang)
+        return {"destinations": []}
+
+    monkeypatch.setattr(h.search_mod, "search", fake_search)
+    for lang in ("vi", "en", "fr", None):
+        await h.route("GET", "/browse/search", {"q": "chợ nổi", **({"lang": lang} if lang else {})}, pool=Pool([]))
+    assert seen == ["vi", "en", None, None]
 
 
 def test_above_floor_keeps_close_rows_only():
