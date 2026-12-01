@@ -11,6 +11,7 @@ import {
 } from "@/lib/types";
 import type { CountryOption } from "@/lib/types";
 import ActivityIcon from "./ActivityIcon";
+import SearchResultBanner from "./SearchResultBanner";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { FILTERS } from "@/lib/planner.messages";
 
@@ -44,6 +45,7 @@ export default function FilterChips() {
     clearSearch,
     searching,
     searchResults,
+    searchResultQuery,
     searchNotice,
     countries,
     setPreviewCountry,
@@ -51,7 +53,8 @@ export default function FilterChips() {
   const t = usePlannerT(FILTERS);
   const label = (v: string) => t("value", v);
   // AA-1160: English values read as titles ("cultural heritage" -> "Cultural Heritage"); Vietnamese keeps its case.
-  const caps = usePlannerLang() === "vi" ? "" : "capitalize";
+  const plannerLang = usePlannerLang();
+  const caps = plannerLang === "vi" ? "" : "capitalize";
   const [open, setOpen] = useState(true);
   const [text, setText] = useState("");
   // Country picker is a custom listbox (not a native <select>) so hovering a
@@ -64,13 +67,13 @@ export default function FilterChips() {
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      if (text.trim()) runSearch(text);
+      if (text.trim()) runSearch(text, undefined, plannerLang);
       else clearSearch();
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [text, runSearch, clearSearch]);
+  }, [text, runSearch, clearSearch, plannerLang]);
 
   // Close the country listbox on an outside click, and drop any hover-preview
   // highlight so the map returns to the selected country.
@@ -160,22 +163,21 @@ export default function FilterChips() {
           </p>
         )}
 
-        {/* Search result banner */}
-        {resultCount !== null && (
-          <div className="flex items-center justify-between border-t border-k-line bg-k-accent-tint px-3 py-1.5 text-xs text-k-accent-deep">
-            <span>
-              {resultCount === 0
-                ? t("noMatches")
-                : t("matches", resultCount, text.trim())}
-            </span>
-            <button
-              onClick={() => setText("")}
-              className="aa-focus font-semibold underline-offset-2 hover:underline"
-            >
-              {t("backToMap")}
-            </button>
-          </div>
-        )}
+        <SearchResultBanner
+          count={resultCount}
+          text={searchResultQuery}
+          onClearText={() => setText("")}
+          onPickActivity={(a) => {
+            setText("");
+            setFilters({ ...filters, activity: a });
+          }}
+          onSearchAllCountries={filters.country ? () => {
+            const all = { ...filters, country: undefined };
+            setFilters(all);
+            void runSearch(text, all, plannerLang);
+          } : undefined}
+          excludeActivity={filters.activity}
+        />
 
         {open && (
           <div className="aa-animate-in border-t border-k-line px-3 py-3">

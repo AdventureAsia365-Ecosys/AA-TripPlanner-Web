@@ -37,6 +37,13 @@ AA-856 (Cohere Embed V4 on acc2: 20 requests per minute, S239 burst test = searc
     or the route config cannot be read (``ai_paused: true``, fail closed: no embed call);
   * every search prints one ``{"evt": "search_embed", ...}`` line (outcome hit / miss / fallback,
     reason, the container's cache hit and miss counters); never the query text.
+
+AA-1200 (UI/UX audit M12a): semantic ranking always returns the nearest places, even for random letters. A destination
+whose best similarity (1 - cosine distance) is below the admin setting ``tripplanner.search.min_similarity`` (CIS 511,
+Platform › Settings; 0 = no floor) is dropped; when nothing is left the answer has no destinations and ``match: "none"``
+and the planner shows its empty state. A search that ends with nothing (semantic or keyword) prints one
+``{"evt": "search_no_match", ...}`` line: a content-gap signal with the filters, word count and best score, never the
+query text (log lines carry ids and numbers only, DM-6.4).
 """
 from __future__ import annotations
 
@@ -47,7 +54,7 @@ from typing import Any, Callable, Optional, Protocol
 
 from backend.browse.filters import BrowseFilters
 from backend.browse.tiles import LINE_COLS, LINE_COLS_SQL, geo_fields
-from backend.shared import embedding_space, llm_gateway, observability, tenant_budget, vector_topk
+from backend.shared import embedding_space, llm_gateway, observability, settings, tenant_budget, vector_topk
 
 STAGE = "tp_search_embed"
 log = logging.getLogger(__name__)
@@ -178,7 +185,10 @@ async def search(
     pool: _Pool,
     embedder: Optional[Embedder] = None,
     limit: int = SEARCH_LIMIT,
+    lang: Optional[str] = None,
+    floor: Optional[float] = None,
 ) -> dict:
+    """``floor`` overrides the similarity floor of the settings (tests: 0 = every nearest place, the ranking alone)."""
     # Nothing to rank: empty, whitespace or punctuation/format characters only (e.g. "?!", a
     # zero-width space). Answer without a model call, so such requests never spend the shared
     # Cohere quota or write a failed llm_call_log row (AA-856).
@@ -212,7 +222,67 @@ async def search(
         return rows
 
     rows = await _with_conn(pool, _run)
-    return {"destinations": [_dest(r) for r in rows], "ranking": "semantic"}
+    floor = min_similarity(lang) if floor is None else floor
+    kept = above_floor(rows, floor)
+    out: dict = {"destinations": [_dest(r) for r in kept], "ranking": "semantic"}
+    if not kept:
+        out["match"] = "none"
+        log_no_match(q, filters, ranking="semantic", candidates=len(rows), best=best_similarity(rows), floor=floor)
+    return out
+
+
+LANGS = ("en", "vi")
+
+
+def request_lang(query: dict) -> Optional[str]:
+    """The planner's language from the query string (``lang``), only when it is one of LANGS."""
+    lang = query.get("lang")
+    if isinstance(lang, list):
+        lang = lang[0] if lang else None
+    return lang if lang in LANGS else None
+
+
+def min_similarity(lang: Optional[str] = None) -> float:
+    """The floor in force for the planner's language (settings tripplanner.search.min_similarity, English and any other
+    value, and tripplanner.search.min_similarity_vi; the last settings snapshot, never the database)."""
+    key = settings.SEARCH_MIN_SIMILARITY_VI if lang == "vi" else settings.SEARCH_MIN_SIMILARITY
+    return float(settings.get(key))    # never raises: the code default as fallback
+
+
+def _similarity(r: Any) -> Optional[float]:
+    try:
+        d = r["best_distance"]
+    except (KeyError, IndexError):
+        return None
+    return None if d is None else 1.0 - float(d)
+
+
+def above_floor(rows: list, floor: float) -> list:
+    """The rows whose best similarity reaches ``floor`` (a row without a distance is kept; 0 keeps every row)."""
+    if floor <= 0:
+        return list(rows)
+    out = []
+    for r in rows:
+        sim = _similarity(r)
+        if sim is None or sim >= floor:
+            out.append(r)
+    return out
+
+
+def best_similarity(rows: list) -> Optional[float]:
+    sims = [s for s in (_similarity(r) for r in rows) if s is not None]
+    return round(max(sims), 3) if sims else None
+
+
+def log_no_match(q: str, filters: BrowseFilters, *, ranking: str, candidates: int, best: Optional[float],
+                 floor: Optional[float]) -> None:
+    """AA-1200: one content-gap line per search that showed nothing. Closed-enum filters, counts and scores only: no
+    query text, and the country only as "a country filter was on" (it is free text from the URL, not a closed enum)."""
+    words = len(_WORD_RE.findall(llm_gateway.normalise_query(q or "")))
+    observability.emit("search_no_match", ranking=ranking, words=words, query_len_chars=len((q or "").strip()),
+                       country_filter=filters.country is not None, activity=filters.activity,
+                       intensity_level=filters.intensity_level, season=filters.season, candidates=candidates,
+                       best_similarity=best, min_similarity=floor)
 
 
 async def _with_conn(pool: _Pool, fn: Callable[[Any], Any]) -> Any:
@@ -288,12 +358,17 @@ async def keyword_search(q: str, filters: BrowseFilters, *, pool: _Pool,
     terms = keyword_terms(q)
     if not terms:
         _log_embed("fallback", reason)
-        return {"destinations": [], "ranking": "keyword"}
+        log_no_match(q, filters, ranking="keyword", candidates=0, best=None, floor=None)
+        return {"destinations": [], "ranking": "keyword", "match": "none"}
     sql, filter_params = keyword_sql(filters, limit)
     rows = await pool.fetch(sql, terms, *filter_params)
     _log_embed("fallback", reason)
     log.info("browse search: %d destinations via keyword fallback (%s)", len(rows), reason)
-    return {"destinations": [_dest(r) for r in rows], "ranking": "keyword"}
+    out: dict = {"destinations": [_dest(r) for r in rows], "ranking": "keyword"}
+    if not rows:
+        out["match"] = "none"
+        log_no_match(q, filters, ranking="keyword", candidates=0, best=None, floor=None)
+    return out
 
 
 def _dest(r: Any) -> dict:

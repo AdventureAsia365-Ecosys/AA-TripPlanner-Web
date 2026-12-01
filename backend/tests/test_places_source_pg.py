@@ -262,7 +262,7 @@ async def test_search_ranks_every_live_tours_components(pool):
     vec = [float(x) for x in _vec(4).strip("[]").split(",")]
     out = {}
     for flt in ({}, {"country": "Laos"}):
-        body = await search_mod.search("q", BrowseFilters.from_query(flt), pool=pool, embedder=lambda q: vec)
+        body = await search_mod.search("q", BrowseFilters.from_query(flt), pool=pool, embedder=lambda q: vec, floor=0)
         out[bool(flt)] = [(d["id"], d["component_count"]) for d in body["destinations"]]
     assert {i for i, _ in out[False]} == {str(v) for v in D.values()}
     assert {i for i, _ in out[True]} == {str(D[k]) for k in ("VTE", "VV", "LPB", "PKS")}

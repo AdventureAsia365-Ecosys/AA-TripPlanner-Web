@@ -46,6 +46,8 @@ SEED = {
     "tripplanner.spend.near_cap_pct": (80, 50, 99, False),
     "tripplanner.spend.connection_share_enforce": (False, None, None, False),   # AA-1143 (CIS 456): log only
     "tripplanner.prices.agency_stale_hours": (6, 2, 168, False),     # AA-1152 (CIS 476): hide a list older than this
+    "tripplanner.search.min_similarity": (0.35, 0, 0.9, False),     # AA-1200 (CIS 511): planner search floor
+    "tripplanner.search.min_similarity_vi": (0.30, 0, 0.9, False),  # AA-1200 (CIS 511): the Vietnamese planner's floor
 }
 TENANT = "7e1d0c4a-5b2f-4c3e-9a10-1096aa0a1096"
 OTHER = "7e1d0c4a-5b2f-4c3e-9a10-1096aa0a2222"

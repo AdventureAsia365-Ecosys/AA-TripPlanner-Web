@@ -37,6 +37,11 @@ function passthroughFilters(src: URLSearchParams, dst: URLSearchParams) {
   }
 }
 
+// AA-1200: the planner's language picks the search similarity floor; only "vi" passes (anything else = the default).
+function passthroughLang(src: URLSearchParams, dst: URLSearchParams) {
+  if (src.get("lang") === "vi") dst.set("lang", "vi");
+}
+
 async function GET(req: NextRequest) {
   // AA-871: one id per request, sent to the Lambda and echoed on the response.
   const requestId = requestIdFor(req.headers);
@@ -56,6 +61,7 @@ async function GET(req: NextRequest) {
     upstreamPath = `/browse/destinations/${encodeURIComponent(id)}`;
   } else if (resource === "search") {
     filters.set("q", q.get("q") ?? "");
+    passthroughLang(q, filters);
     upstreamPath = `/browse/search?${filters}`;
   } else if (resource === "shapes") {
     // AA-847 slice 6d: line geometry by id (CDN-cacheable upstream).
