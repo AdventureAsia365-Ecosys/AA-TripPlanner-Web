@@ -11,6 +11,7 @@ import {
 } from "@/lib/types";
 import type { CountryOption } from "@/lib/types";
 import ActivityIcon from "./ActivityIcon";
+import SearchResultBanner from "./SearchResultBanner";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { FILTERS } from "@/lib/planner.messages";
 
@@ -98,8 +99,6 @@ export default function FilterChips() {
     (filters.country ? 1 : 0);
 
   const resultCount = searchResults?.length ?? null;
-  // AA-1200: the empty state's starting points — activities (a filter, so the map shows places at once), not words.
-  const suggested = ACTIVITIES.filter((a) => a !== filters.activity).slice(0, 4);
   // Activity is a secondary refinement — invite the user to pick a country
   // first (product requirement: country → then activity).
   const activityStepEnabled = Boolean(filters.country);
@@ -162,65 +161,21 @@ export default function FilterChips() {
           </p>
         )}
 
-        {/* AA-1200: a search that matched nothing — say so plainly, keep the words, offer ways forward. */}
-        {resultCount === 0 && (
-          <div role="status" className="border-t border-k-line bg-k-accent-tint px-3 py-2 text-xs text-k-ink">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold">{t("noMatchFor", text.trim())}</span>
-              <button
-                onClick={() => setText("")}
-                className="aa-focus shrink-0 font-semibold text-k-accent-deep underline-offset-2 hover:underline"
-              >
-                {t("backToMap")}
-              </button>
-            </div>
-            <p className="mt-1 text-k-muted">{t("noMatchHint")}</p>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {suggested.map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  onClick={() => {
-                    setText("");
-                    setFilters({ ...filters, activity: a });
-                  }}
-                  className={`aa-focus inline-flex min-h-8 items-center gap-1.5 rounded-full border border-k-line bg-k-card px-3 text-xs text-k-ink hover:bg-k-neutral-bg ${caps}`}
-                >
-                  <ActivityIcon activity={a} size={14} />
-                  {label(a)}
-                </button>
-              ))}
-              {filters.country && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const all = { ...filters, country: undefined };
-                    setFilters(all);
-                    void runSearch(text, all);
-                  }}
-                  className="aa-focus inline-flex min-h-8 items-center rounded-full border border-k-accent px-3 text-xs font-semibold text-k-accent-deep hover:bg-k-neutral-bg"
-                >
-                  {t("searchAllCountries")}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Search result banner */}
-        {resultCount !== null && resultCount > 0 && (
-          <div className="flex items-center justify-between border-t border-k-line bg-k-accent-tint px-3 py-1.5 text-xs text-k-accent-deep">
-            <span>
-              {t("matches", resultCount, text.trim())}
-            </span>
-            <button
-              onClick={() => setText("")}
-              className="aa-focus font-semibold underline-offset-2 hover:underline"
-            >
-              {t("backToMap")}
-            </button>
-          </div>
-        )}
+        <SearchResultBanner
+          count={resultCount}
+          text={text}
+          onClearText={() => setText("")}
+          onPickActivity={(a) => {
+            setText("");
+            setFilters({ ...filters, activity: a });
+          }}
+          onSearchAllCountries={filters.country ? () => {
+            const all = { ...filters, country: undefined };
+            setFilters(all);
+            void runSearch(text, all);
+          } : undefined}
+          excludeActivity={filters.activity}
+        />
 
         {open && (
           <div className="aa-animate-in border-t border-k-line px-3 py-3">
