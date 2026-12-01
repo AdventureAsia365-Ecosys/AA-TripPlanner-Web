@@ -232,6 +232,14 @@ async def search(
 LANGS = ("en", "vi")
 
 
+def request_lang(query: dict) -> Optional[str]:
+    """The planner's language from the query string (``lang``), only when it is one of LANGS."""
+    lang = query.get("lang")
+    if isinstance(lang, list):
+        lang = lang[0] if lang else None
+    return lang if lang in LANGS else None
+
+
 def min_similarity(lang: Optional[str] = None) -> float:
     """The floor in force for the planner's language (settings tripplanner.search.min_similarity, English and any other
     value, and tripplanner.search.min_similarity_vi; the last settings snapshot, never the database)."""
