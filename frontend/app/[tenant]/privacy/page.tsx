@@ -10,7 +10,7 @@ import AgencyLegalPage, { LegalSection } from "@/components/AgencyLegalPage";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { PRIVACY_PATH, legalPaths } from "@/lib/legal";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
-import { plannerBrandCss } from "@/lib/tenantBrand";
+import { agencyBrandCss } from "@/lib/tenantBrand";
 
 type Props = { params: Promise<{ tenant: string }> };
 
@@ -28,7 +28,7 @@ export default async function TenantPrivacyPage({ params }: Props) {
   if (!isAgencyPlanner(site.slug)) redirect(PRIVACY_PATH);
   const a = site.name;
   const legal = legalPaths(site.slug);
-  const brand = plannerBrandCss(site.theme);
+  const brand = agencyBrandCss(site);
   return (
     <>
       {brand && <style data-testid="tenant-brand">{brand}</style>}

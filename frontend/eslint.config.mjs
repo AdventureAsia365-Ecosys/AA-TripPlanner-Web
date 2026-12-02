@@ -13,9 +13,11 @@
 // Scope: page code (app/**) and the app's components (components/**, ui/** minus the kit core copy).
 // Violations that existed before S5a are frozen in eslint-suppressions.json (ESLint bulk suppressions); the Frontend job
 // prunes it and fails when it is stale or grows (check-kit-copy.mjs --suppressions).
+// AA-1217 (S300 UI audit M11): the staged rule 11 `no-native-dialog` (no browser confirm() / alert() / prompt()) is on
+// too; TripPlanner has no such call, so nothing is frozen for it.
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
-import { kitConfig } from "./ui/core/eslint-kit.mjs";
+import { NATIVE_DIALOG_RULES, kitConfig } from "./ui/core/eslint-kit.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -30,6 +32,7 @@ const eslintConfig = defineConfig([
       "aa-kit/no-raw-dialog": "off",
       "aa-kit/no-hand-styled-button": "off",
       "aa-kit/no-legacy-kit": "off",
+      ...NATIVE_DIALOG_RULES,
     },
   }),
 ]);

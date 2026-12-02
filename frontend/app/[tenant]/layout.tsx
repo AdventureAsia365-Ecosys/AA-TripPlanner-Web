@@ -7,6 +7,8 @@
 //     renders <html lang="en"> for every page (one root layout, so AA's pages stay static), so this layout marks its
 //     content with the locale on the server (the wrapper's `lang`) and sets <html lang> before paint (the inline
 //     script, as the root layout's theme script) and after a client-side navigation (TenantLang).
+//   * icon (AA-1224): an agency's favicon is its own (lib/agencyIcon.ts: its initial on its accent, slate without a
+//     theme), never the root app/icon.svg, which is Adventure Asia's logo mark. The AA-hosted demo keeps AA's icon.
 // The lookup is the cached one of the pages (lib/tenantSite.ts); a lookup that cannot answer gives the neutral
 // metadata here, and the page itself throws it to app/[tenant]/error.tsx.
 // AA-1115: a slug that is no served tenant (/{anything}/... with a first segment that is no static route) is no agency's
@@ -16,7 +18,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import TenantLang from "@/components/TenantLang";
+import { agencyIcons } from "@/lib/agencyIcon";
 import { tenantMetadata } from "@/lib/brand";
+import { isAgencyPlanner } from "@/lib/leadForm";
 import { tenantLang, tenantLangScript } from "@/lib/tenantLang";
 import { isTenantSlug, resolveTenant, type TenantSite } from "@/lib/tenantSite";
 
@@ -28,7 +32,9 @@ async function siteOf(tenant: string): Promise<TenantSite | null> {
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { tenant } = await params;
-  return tenantMetadata(await siteOf(tenant));
+  const site = await siteOf(tenant);
+  const meta = tenantMetadata(site);
+  return site && isAgencyPlanner(site.slug) ? { ...meta, icons: agencyIcons(site) } : meta;
 }
 
 export default async function TenantLayout({ children, params }: Params & { children: React.ReactNode }) {

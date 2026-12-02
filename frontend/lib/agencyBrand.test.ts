@@ -261,7 +261,9 @@ test("an agency's metadata replaces every brand-bearing key of the root layout's
 
 test("the /{slug} layout sets the agency's metadata and language; pages add only their own title", () => {
   const layout = code(read("app/[tenant]/layout.tsx"));
-  assert.match(layout, /export async function generateMetadata[\s\S]*?return tenantMetadata\(/);
+  assert.match(layout, /export async function generateMetadata[\s\S]*?const meta = tenantMetadata\(site\);/);
+  // AA-1224: an agency's favicon is its own, never the root app/icon.svg (AA's logo mark); the demo keeps AA's.
+  assert.match(layout, /return site && isAgencyPlanner\(site\.slug\) \? \{ \.\.\.meta, icons: agencyIcons\(site\) \} : meta;/);
   assert.match(layout, /<div lang=\{lang\}/);
   assert.match(layout, /tenantLangScript\(lang\)/);
   assert.match(layout, /<TenantLang lang=\{lang\} \/>/);
@@ -292,4 +294,17 @@ test("the agency's planner, share view and tour page use the agency bar, and the
     assert.match(src, /if \(!isAgencyPlanner\(site\.slug\)\) redirect\(/, "the AA-hosted demo tenant keeps AA's page");
   }
   assert.match(read("app/[tenant]/terms/page.tsx"), /<LegalSection id="ai"[\s\S]*href=\{ANTHROPIC_USAGE_POLICY_URL\}/);
+});
+
+// AA-1224 (S300 UI audit X-1): the mountain lines are Adventure Asia's logo mark. No agency page draws them: the legal
+// pages' title band turns the motif off, and no other file an agency page reaches renders MountainMotif or a
+// NoPhotoTile (which draws it). Words are checked above; this is the image.
+test("no agency page draws Adventure Asia's mountain motif", () => {
+  const files = reached(tenantEntries());
+  for (const f of files) {
+    if (f === "components/site/PageIntro.tsx" || f === "components/site/NoPhotoTile.tsx") continue;
+    const src = code(read(f));
+    assert.doesNotMatch(src, /<MountainMotif\b|<NoPhotoTile\b/, `${f}: an agency page draws the AA mountain motif`);
+    for (const m of src.matchAll(/<PageIntro\b[^>]*>/g)) assert.match(m[0], /motif=\{false\}/, `${f}: PageIntro without motif={false}`);
+  }
 });
