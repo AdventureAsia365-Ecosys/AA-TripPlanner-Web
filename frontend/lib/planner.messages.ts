@@ -411,6 +411,7 @@ export const ROUTES = defineMessages(
     planFromRoute: "Plan from a tour route",
     close: "Close",
     days: "Days",
+    daysRange: (min: number, max: number) => `Choose ${min}–${max} days.`,
   },
   {
     startFrom: "Bắt đầu từ tuyến của một tour",
@@ -426,6 +427,7 @@ export const ROUTES = defineMessages(
     planFromRoute: "Lên kế hoạch từ tuyến của tour",
     close: "Đóng",
     days: "Số ngày",
+    daysRange: (min: number, max: number) => `Chọn từ ${min} đến ${max} ngày.`,
   },
 );
 

@@ -29,7 +29,7 @@ import re
 from typing import Any, Awaitable, Callable, Optional
 
 from backend.assembly import events as events_mod
-from backend.shared import agency_prices, observability, tenant
+from backend.shared import agency_prices, observability, synthetic, tenant
 
 ADDONS_RE = re.compile(r"^/trip/([^/]+)/addons$")
 ADDON_ITEM_RE = re.compile(r"^/trip/([^/]+)/addons/([0-9]{1,2})/(sv:[0-9a-f-]{36})$")
@@ -147,7 +147,8 @@ async def offered(conn: Any, itinerary: list[dict]) -> dict[int, list[dict]]:
     places = day_places(itinerary, overnight)
     dests = sorted({d for ps in places.values() for d, _ in ps})
     addons = await _soft_fetch(conn, ADDONS_SQL, dests, evt="place_addons_unreadable") if dests else []
-    return per_day(places, addons)
+    # AA-1223: a Dev test offer ("SYNTHETIC …", "E2E …") is never listed, so it can never be picked either
+    return per_day(places, [r for r in addons if not synthetic.is_synthetic(r["title"])])
 
 
 async def view(conn: Any, trip_id: str) -> dict:

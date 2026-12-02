@@ -5,6 +5,7 @@
 import type { Metadata } from "next";
 import PlannerApp from "./PlannerApp";
 import { parseIntent } from "@/lib/planIntent";
+import { getDayRange } from "@/lib/catalog";
 
 export const metadata: Metadata = {
   title: "Trip planner",
@@ -19,5 +20,7 @@ export const metadata: Metadata = {
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 export default async function PlanPage({ searchParams }: Props) {
-  return <PlannerApp intent={parseIntent(await searchParams)} />;
+  // AA-1223: the days of the link and the route finder follow the planner settings (lib/dayRange.ts).
+  const [sp, dayRange] = await Promise.all([searchParams, getDayRange()]);
+  return <PlannerApp intent={parseIntent(sp, dayRange)} />;
 }

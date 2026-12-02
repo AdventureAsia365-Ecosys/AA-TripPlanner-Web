@@ -32,6 +32,7 @@ import { firstUseOfCover } from "@/lib/photos";
 import { resolveHeroPhoto, resolvePhotoMap, sameFileAsHero } from "@/lib/photoResolve";
 import { formatDayRange, slugify, titleCase } from "@/lib/text";
 import { ButtonLink, EmptyState, Icon } from "@/ui";
+import { linkDays } from "@/lib/dayRange";
 
 // Route segment config must be a literal (Next 15 reads it statically and fails the build on an
 // imported constant). Keep it equal to CATALOG_REVALIDATE_S (lib/segmentConfig.test.ts checks).
@@ -121,8 +122,8 @@ export default async function DestinationRoute({ params }: Props) {
     throw new Error(`destination read failed (${res.status})`);
   }
   const d = res.data;
-  // A week by default, or the shortest tour here when that is longer.
-  const days = Math.min(30, Math.max(7, d.min_days ?? 7));
+  // A week by default, or the shortest tour here when that is longer (AA-1223: the planner brings it inside its range).
+  const days = linkDays(Math.max(7, d.min_days ?? 7));
   const planHref = `/plan?${new URLSearchParams({ country: d.country, days: String(days) })}`;
   const listed = d.places.slice(0, LISTED_PLACES);
   // AA-847 slice 6d: a river / road / trail is a line on the map (its shape_lo), never a numbered pin.

@@ -7,6 +7,7 @@
 // a tenant and keeps the AA catalogue. No next/* import, so `npm test` runs it.
 
 import { isTenantSlug } from "./tenantSlug.ts";
+import { linkDays } from "./dayRange.ts";
 
 export type TourListSource = "aa" | "tenant";
 
@@ -50,7 +51,7 @@ export function tenantPlanHref(
 ): string {
   const p = new URLSearchParams({ tour: t.tour_id, source: t.source_id });
   if (t.country) p.set("country", t.country);
-  if (t.duration_days) p.set("days", String(Math.max(2, Math.min(30, t.duration_days))));
+  if (t.duration_days) p.set("days", String(linkDays(t.duration_days)));   // AA-1223: the planner brings it in range
   if (ask) p.set("ask", "1");
   return `/${tenant}/plan?${p}`;
 }

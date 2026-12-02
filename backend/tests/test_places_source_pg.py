@@ -55,7 +55,7 @@ CREATE TABLE catalog.v_destination (source_system text DEFAULT 'cis', source_id 
     located_by text, precision text,
     -- CIS 256 (slice 6d): line shape and bbox; a point's bbox is its own lat/lng
     shape_kind text, shape_status text, shape_source text, length_km float8, min_lat float8, min_lng float8,
-    max_lat float8, max_lng float8, shape_lo jsonb);
+    max_lat float8, max_lng float8, shape_lo jsonb, country_iso2 character(2));  -- CIS 279 (AA-1223 reads it)
 CREATE TABLE catalog.v_tour_component (source_system text DEFAULT 'cis', source_id text, tour_id uuid,
     built_from_tour_id uuid, is_stale boolean DEFAULT false, component_id uuid, day_index int,
     destination_id uuid, name text, country text, activity text, intensity_level text, season_months int[],
@@ -981,7 +981,7 @@ SELECT 'cis'::text      AS source_system,
        COALESCE(s.min_lng, d.lng) AS min_lng,
        COALESCE(s.max_lat, d.lat) AS max_lat,
        COALESCE(s.max_lng, d.lng) AS max_lng,
-       s.geom_lo        AS shape_lo
+       s.geom_lo        AS shape_lo, NULL::character(2) AS country_iso2   -- CIS 279 (not modelled here)
   FROM shared.destinations d
   LEFT JOIN geo.place_shape s ON s.destination_id = d.id AND d.geo_precision = 'line'
   LEFT JOIN LATERAL (

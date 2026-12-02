@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useTrip } from "@/lib/useTrip";
-import { fetchTripLegs, formatLeg, nearestGateway, type RouteLeg } from "@/lib/mapbox";
+import { fetchTripLegs, formatLeg, type RouteLeg } from "@/lib/mapbox";
+import { countriesVisited as visitedCountries, gatewayFor } from "@/lib/gateways";
 import { isLine, planTrip } from "@/lib/lines";
-import { COUNTRY_GATEWAY } from "@/lib/types";
 import RoutePlanner from "@/components/RoutePlanner";
 import DayList from "@/components/DayList";
 import ShareTrip from "@/components/ShareTrip";
@@ -35,14 +35,6 @@ const LONG_TRIP_WARN_DAYS = 25;
 // components/BrandContext.tsx, so an agency's planner never names Adventure Asia). `basic` (daily AI budget spent, no
 // AA day at all: neutral name lines) has no AI text and no badge; `master_basic` is the same fallback with some AA
 // days in it.
-
-// Map each gateway IATA back to its country, for a "countries visited" count.
-const IATA_TO_COUNTRY: Record<string, string> = Object.entries(
-  COUNTRY_GATEWAY,
-).reduce<Record<string, string>>((acc, [country, gws]) => {
-  for (const gw of gws) acc[gw.iata] = country;
-  return acc;
-}, {});
 
 // Transfer hint from the gateway airport to the stop, tuned for adventure
 // trips (overland / boat / domestic flight rather than city cabs).
@@ -156,31 +148,17 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
   const totalRoadKm = allLegs.reduce((s, l) => s + (l.mode === "road" ? l.distanceKm ?? 0 : 0), 0);
   const hasFlightLeg = allLegs.some((l) => l.mode === "flight");
 
-  // Arrival (fly into the gateway nearest the first stop) and departure (fly
-  // out from the gateway nearest the last stop). Purely informative — an
-  // advisor arranges the real flights.
+  // Arrival (fly into the gateway nearest the first stop, in that stop's own country) and departure (the same for the
+  // last stop). Purely informative — an advisor arranges the real flights. AA-1223: never a gateway abroad (a trip
+  // starting in Hue was told to fly into Siem Reap); a country with no gateway in the list shows no block.
   const geoStops = itinerary.filter(
     (d) => typeof d.lat === "number" && typeof d.lng === "number" && !isLine(d),
   );
-  const arrival =
-    geoStops.length > 0
-      ? nearestGateway([geoStops[0].lng as number, geoStops[0].lat as number])
-      : null;
-  const lastStop = geoStops[geoStops.length - 1];
-  const departure =
-    geoStops.length > 0
-      ? nearestGateway([lastStop.lng as number, lastStop.lat as number])
-      : null;
+  const arrival = gatewayFor(geoStops[0]);
+  const departure = gatewayFor(geoStops[geoStops.length - 1]);
 
-  // Countries visited: infer from each stop's nearest gateway country.
-  const countriesVisited = new Set(
-    geoStops
-      .map((d) => {
-        const g = nearestGateway([d.lng as number, d.lat as number]);
-        return g ? IATA_TO_COUNTRY[g.gw.iata] : undefined;
-      })
-      .filter(Boolean) as string[],
-  );
+  // Countries visited: each stop's own place country (AA-1223; was the country of its nearest airport).
+  const countriesVisited = visitedCountries(geoStops);
 
   const handleSend = async (withCustomer: boolean) => {
     setSentMsg(null);

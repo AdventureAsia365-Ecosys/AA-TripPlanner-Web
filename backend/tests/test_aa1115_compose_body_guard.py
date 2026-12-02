@@ -25,6 +25,7 @@ PROMPT_FIELDS = {"day", "name", "text_extract"}
 ITINERARY_KEYS = {
     "day", "component_id", "name", "text_extract", "source_tour_id", "source_day_index", "destination_id",
     "destination_name", "lat", "lng", "located_by", "precision", *events.SEGMENT_KEYS,
+    "country", "country_iso2",   # AA-1223: the place's catalogue country (v_destination)
 }
 
 SENTINELS = {

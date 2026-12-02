@@ -60,7 +60,7 @@ test("plan this trip stays on the tenant's planner", () => {
   const q = new URLSearchParams(href.split("?")[1]);
   assert.equal(q.get("tour"), "770a38dd-4e7b-4b55-9ded-0e9ced757301");
   assert.equal(q.get("source"), "5f1e0c2a-7d3b-4c9e-8a61-2b4d6f8e0a13");
-  assert.equal(q.get("days"), "30");
+  assert.equal(q.get("days"), "45");   // AA-1223: the tour's own length; the planner brings it inside its range
   assert.equal(q.get("ask"), null);
   // AA-1130: the top card's "Ask <agency>" opens the trip view once the route is pinned
   const ask = new URLSearchParams(

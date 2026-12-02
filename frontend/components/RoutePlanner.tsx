@@ -8,7 +8,7 @@
 // titles, and is hidden when the agency sells none; "Heading to" lists only countries with a tour (lib/routeFinder.ts).
 
 import { useEffect, useRef, useState } from "react";
-import { useTrip } from "@/lib/useTrip";
+import { useTrip, type PlanIntent } from "@/lib/useTrip";
 import { useBrand } from "@/components/BrandContext";
 import { fetchRoutes } from "@/lib/api";
 import { plannerTenant } from "@/lib/plannerTenant";
@@ -17,6 +17,7 @@ import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { ROUTES, formatDaysIn } from "@/lib/planner.messages";
 import { Icon } from "@/ui/Icon";
 import type { RouteProposal } from "@/lib/types";
+import { DEFAULT_DAY_RANGE, checkDays, clampDays } from "@/lib/dayRange";
 
 function placesLine(p: RouteProposal): string {
   const names: string[] = [];
@@ -47,6 +48,28 @@ export default function RouteFinderGate({ compact = false }: { compact?: boolean
   return <RoutePlanner compact={compact} />;
 }
 
+// AA-1223 (UI audit B2-1): the days field keeps the raw text while typing ("12" stays 12); the value is checked on blur
+// and when the finder runs, against the planner settings' range (lib/dayRange.ts), and a value brought inside the
+// range says so next to the field.
+function useDaysField(intent: PlanIntent, rangeText: (min: number, max: number) => string) {
+  const range = intent.dayRange ?? DEFAULT_DAY_RANGE;
+  const [raw, setRaw] = useState<string>(() => String(clampDays(intent.days ?? 7, range)));
+  const [invalid, setInvalid] = useState(false);
+  const check = checkDays(raw, range, 7);
+  return {
+    range,
+    raw,
+    days: check.days,
+    invalid,
+    hint: invalid ? rangeText(range.min, range.max) : "",
+    setRaw,
+    settle: () => {
+      setInvalid(!check.ok);
+      setRaw(String(check.days));
+    },
+  };
+}
+
 function RoutePlanner({ compact }: { compact: boolean }) {
   const { countries: allCountries, filters, applyRoute, setRoutePreview, intent } = useTrip();
   const t = usePlannerT(ROUTES);
@@ -56,13 +79,15 @@ function RoutePlanner({ compact }: { compact: boolean }) {
   const { copy } = useBrand(); // AA-1115: an unnamed tour is "AA tour" on AA's planner only
   // AA-812: pre-filled from the home search / a tour page (/plan?country=&days=&travellers=).
   const [country, setCountry] = useState<string>(intent.country ?? filters.country ?? "");
-  const [days, setDays] = useState<number>(Math.max(2, Math.min(30, intent.days ?? 7)));
+  const daysField = useDaysField(intent, (min, max) => t("daysRange", min, max));
+  const days = daysField.days;
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState<number | null>(null);
   const [proposals, setProposals] = useState<RouteProposal[] | null>(null);
   const [open, setOpen] = useState(!compact);
 
   const find = async () => {
+    daysField.settle();
     if (!country) return;
     setLoading(true);
     setRoutePreview(null);
@@ -137,10 +162,14 @@ function RoutePlanner({ compact }: { compact: boolean }) {
         <input
           aria-label={t("days")}
           type="number"
-          min={2}
-          max={30}
-          value={days}
-          onChange={(e) => setDays(Math.max(2, Math.min(30, Number(e.target.value) || 2)))}
+          inputMode="numeric"
+          min={daysField.range.min}
+          max={daysField.range.max}
+          value={daysField.raw}
+          aria-describedby="route-days-hint"
+          aria-invalid={daysField.invalid}
+          onChange={(e) => daysField.setRaw(e.target.value)}
+          onBlur={daysField.settle}
           className="aa-focus w-16 rounded-lg border border-k-line bg-k-card px-2 py-1.5 text-xs text-k-ink"
         />
         <button
@@ -151,6 +180,9 @@ function RoutePlanner({ compact }: { compact: boolean }) {
           {loading ? t("finding") : t("find")}
         </button>
       </div>
+      <p id="route-days-hint" role="status" aria-live="polite" className="mt-1 text-[11px] text-k-muted empty:hidden">
+        {daysField.hint}
+      </p>
 
       {proposals && proposals.length === 0 && (
         <p className="mt-2 text-[11px] text-k-muted">

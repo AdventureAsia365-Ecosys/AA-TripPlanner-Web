@@ -8,8 +8,8 @@ import {
   fetchTripLegs,
   hasMapboxToken,
   MAPBOX_TOKEN,
-  nearestGateway,
 } from "@/lib/mapbox";
+import { gatewayFor, planStop } from "@/lib/gateways";
 import {
   APPROXIMATE_LABEL,
   LINE_COLOR,
@@ -702,8 +702,8 @@ export default function MapView() {
     // ends we show it once.
     const first = stops[0];
     const last = stops[stops.length - 1];
-    const arrivalGw = first ? nearestGateway(first) : null;
-    const departureGw = last ? nearestGateway(last) : null;
+    const arrivalGw = gatewayFor(planStop(plan, itinerary, 0));   // AA-1223: in the stop's own country
+    const departureGw = gatewayFor(planStop(plan, itinerary, plan.stops.length - 1));
     const gatewayFeatures: GeoJSON.Feature[] = [];
     const gatewayArcs: [number, number][][] = [];
     const seenGateway = new Set<string>();

@@ -7,8 +7,9 @@ Routes:
   GET /browse/shapes?ids=<uuid>,…&level=lo|mid   (AA-847 slice 6d: line geometry by id, CIS 256)
   GET /browse/stops?ids=<component uuid>,…    (AA-1041: stops by id with their place photo, for the trip panel
       and the read-only share / print view)
-  GET /browse/routes?country=Nepal&days=10   (AA-674: whole-route proposals from real tours)
+  GET /browse/routes?country=Nepal&days=10   (AA-674: whole-route proposals from real tours; days in the planner range)
       &tenant=<slug> on countries, routes and tour-route: an agency's planner, only the tours it sells (AA-1130)
+  GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 516 settings, for the pages)
   GET /browse/tour-route?tour_id=<uuid>&source_id=<id>  (AA-812: one tour's whole route, for
       "Customise"; source_id, when known, resolves the current tour_id)
   GET /browse/catalog/tours?country=&min_days=&max_days=&month=&sort=&limit=&offset=
@@ -59,6 +60,7 @@ _SEARCH_RE = re.compile(r"^/browse/search$")
 _COUNTRIES_RE = re.compile(r"^/browse/countries$")
 _BY_COUNTRY_RE = re.compile(r"^/browse/by-country$")
 _ROUTES_RE = re.compile(r"^/browse/routes$")
+_PLANNER_SETTINGS_RE = re.compile(r"^/browse/planner-settings$")
 _TOUR_ROUTE_RE = re.compile(r"^/browse/tour-route$")
 _SHAPES_RE = re.compile(r"^/browse/shapes$")
 _STOPS_RE = re.compile(r"^/browse/stops$")
@@ -82,6 +84,11 @@ _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 _CACHE_HEADERS = {
     "content-type": "application/json",
     "cache-control": f"public, max-age={config.CDN_TTL_SECONDS}",
+}
+# AA-1223: the planner settings change on CIS Platform › Settings; a short cache so a change shows within minutes.
+_SETTINGS_HEADERS = {
+    "content-type": "application/json",
+    "cache-control": "public, max-age=60",
 }
 _NO_STORE_HEADERS = {
     "content-type": "application/json",
@@ -114,8 +121,8 @@ async def route(
             return _resp(400, {"error": str(e)}, _NO_STORE_HEADERS)
         return _resp(200, data, _CACHE_HEADERS)
 
-    if _ROUTES_RE.match(path):
-        return await _routes_answer(query, pool)
+    if _ROUTES_RE.match(path) or _PLANNER_SETTINGS_RE.match(path):
+        return await _routes_answer(path, query, pool)
 
     # --- AA-812: catalog reads (CIS catalog views only) ---------------------------------------
     if _CAT_TOURS_RE.match(path):
@@ -264,7 +271,7 @@ def _extract_request(event: dict) -> tuple[str, str, dict]:
 _ROUTE_NAMES: tuple[tuple[re.Pattern, str], ...] = (
     (_TILE_RE, "tiles"), (_DEST_RE, "destination"), (_SEARCH_RE, "search"), (_COUNTRIES_RE, "countries"),
     (_BY_COUNTRY_RE, "by_country"), (_ROUTES_RE, "routes"), (_TOUR_ROUTE_RE, "tour_route"), (_SHAPES_RE, "shapes"),
-    (_STOPS_RE, "stops"),
+    (_STOPS_RE, "stops"), (_PLANNER_SETTINGS_RE, "planner_settings"),
     (_CAT_TOURS_RE, "catalog_tours"), (_CAT_TOUR_RE, "catalog_tour"), (_CAT_DESTS_RE, "catalog_destinations"),
     (_CAT_DEST_RE, "catalog_destination"), (_CAT_SITEMAP_RE, "catalog_sitemap"), (_CAT_RETIRED_RE, "catalog_retired"),
     (_TENANT_RE, "tenant"), (_TENANT_TOURS_RE, "tenant_tours"), (_TENANT_TOUR_RE, "tenant_tour"),
@@ -299,11 +306,22 @@ def _one(query: dict, key: str) -> str:
     return str((v[0] if v else "") if isinstance(v, list) else (v or "")).strip()
 
 
-async def _routes_answer(query: dict, pool: Any) -> dict:
-    """GET /browse/routes?country=&days=[&tenant=]: AA-674 whole-route proposals (AA-1130: an agency's own tours)."""
+def days_range() -> tuple[int, int]:
+    """AA-1223: the planner's trip-length range (days_min, days_max) from the settings snapshot (CIS 516; the code
+    defaults when unreadable). The two keys' bounds do not overlap (1-7, 14-60), so min < max always holds."""
+    return (int(settings.get(settings.PLANNER_DAYS_MIN)), int(settings.get(settings.PLANNER_DAYS_MAX)))
+
+
+async def _routes_answer(path: str, query: dict, pool: Any) -> dict:
+    """GET /browse/routes?country=&days=[&tenant=]: AA-674 whole-route proposals (AA-1130: an agency's own tours).
+    AA-1223: ``days`` must lie in the planner's range (settings), the same range the pages offer; GET
+    /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages."""
+    lo, hi = days_range()
+    if _PLANNER_SETTINGS_RE.match(path):
+        return _resp(200, {"days_min": lo, "days_max": hi}, _SETTINGS_HEADERS)
     country, days_raw = _one(query, "country"), _one(query, "days")
-    if not country or not days_raw.isdigit() or not 2 <= int(days_raw) <= 30:
-        return _resp(400, {"error": "country and days (2-30) required"}, _NO_STORE_HEADERS)
+    if not country or not days_raw.isdigit() or not lo <= int(days_raw) <= hi:
+        return _resp(400, {"error": f"country and days ({lo}-{hi}) required"}, _NO_STORE_HEADERS)
     refused, scope = await _tenant_scope(query, pool)
     if refused:
         return refused

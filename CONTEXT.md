@@ -631,6 +631,13 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   - The trip panel starts with a route planner: "Heading to" + days → proposals from real AA
     tours (`/browse/routes`), previewed on the map. "Start with this route" pins them
     (`POST /trip/{id}/apply-route`).
+  - **Trip length range (AA-1223, CIS 516)**: the days a traveller can ask for are the CIS settings
+    `tripplanner.planner.days_min` / `days_max` (default 2 / 30; bounds 1-7 / 14-60, so min < max). The browse Lambda
+    checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max}`,
+    60 s cache); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
+    search, the route finder and `/plan?days=` use it (`frontend/lib/dayRange.ts`; default 2-30 when unreadable). A
+    days field keeps the raw text while typing and is checked on blur / submit; a value brought inside the range
+    says so ("Choose 2–30 days"). Tour pages put the tour's own length in the link; the planner brings it in range.
   - A coverage block shows the AA tours the trip is built from (`/trip/{id}/coverage`: legs,
     transfers, gaps with a reason).
   - Each day card lists "Activities here" (`/trip/{id}/stops/{dest}/activities`); checking one
@@ -644,15 +651,20 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
     against the day's places, never a price) and `DELETE /trip/{id}/addons/{day}/{sv id}` unpicks it (`remove_addon`).
     The picks go with the lead (`lead.submitted.v1` 1.2 `day_plan[].addons`; such a lead says version "1.2", every
     other one "1.0"; the e-mail lists them as "Add-on:" lines). The view absent, not granted or without `title`
-    (before bk-068 / bk-070) = no add-on, never an error.
+    (before bk-068 / bk-070) = no add-on, never an error. AA-1223: an offer whose title follows the Dev test-data
+    naming rule ("SYNTHETIC …", "E2E …", the word synthetic; `backend/shared/synthetic.py`, the same rule CIS 516
+    applies to catalog tours in `catalog._live_tour`) is never listed, so never picked.
   - Days can be added (extra night, free day, extra day at the end; events `add_day` /
     `remove_day`, migration 006) and are shown as the traveller's additions, not part of a tour.
 - **Map extras (AA-589, PR #46)**: arrival/departure gateways are drawn on the map (airport
-  marker + dashed arc to the first/last stop; `ALL_GATEWAYS` / `nearestGateway` in
-  `frontend/lib/mapbox.ts`), and hovering a country in the country picker previews its highlight
-  (custom listbox — a native `<option>` does not fire hover events). The gateway table covers
-  only 6 countries so far (Laos, Sri Lanka, South Korea, Nepal, Japan, India); other countries
-  snap to the nearest listed gateway.
+  marker + dashed arc to the first/last stop) and shown in the trip panel ("Getting there" / "Heading home"), and
+  hovering a country in the country picker previews its highlight (custom listbox — a native `<option>` does not
+  fire hover events). AA-1223: each itinerary stop carries its place's own country (`country`, `country_iso2` from
+  CIS `catalog.v_destination`, added to `backend/assembly/events.py` COMPONENTS_SQL); the gateway is the nearest
+  airport of `COUNTRY_GATEWAY` (`frontend/lib/types.ts`) **in that country** and the countries count uses the stops'
+  own countries (`frontend/lib/gateways.ts`). A country with no listed gateway shows no "Getting there" (never a
+  gateway abroad: a trip starting in Hue was told to fly into Siem Reap); a stop without a country (an older Lambda)
+  keeps the nearest-airport guess. Vietnam lists Hanoi, Ho Chi Minh City, Da Nang, Hue and Nha Trang.
 - Schema ownership: everything under `tripplanner.*` is owned by this repo's migrations
   (ecosystem rules: `AA-Ecosys/docs/database/schema-ownership.md`). Every migration registers itself
   in `shared.schema_versions` with the `tp-NNN` key (from tp-007, which also backfills tp-001..006
@@ -1432,7 +1444,7 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
 | AA-CIS-App (admin data coverage, AA-992) | — | — (it **reads** `tripplanner.v_ops_data_totals` (metric, n: sessions, trip drafts / sent, trips with events, pin events, id-map rows, customers, traveller accounts, outbox rows, narration cache rows; totals, aggregates only), `tripplanner.v_ops_pin_components` (pinned catalog component id + number of trips; no trip / session id, no payload text) and `tripplanner.v_ops_component_id_map` (id-map edges, catalog ids only) to count pins whose component is gone, walking map + CIS redirect like `component_ids.id_map`; contract `ops.data_coverage.v1`, metric names and columns append-only) | migration tp-020 grants role `cis_app` SELECT on the three views only (USAGE on the schema since tp-015) |
 | AA-CIS-App (TP-03 inquiry handoff check, AA-1003; retired 2026-11-03 with the B2B-only model, root ADR 0019: no CIS reader now, the view goes with the B2C drop) | — | — (it **read** `tripplanner.v_ops_inquiry_keys` (`idempotency_key`, `created_at` of each `inquiry.submitted` outbox row of the last 30 days; the hand-off key `<trip id>:<hand-off id>`, no payload, no contact) and matches it with `booking.v_ops_inquiry_inbox` (bk-035) to name each inquiry not received and its age; contract `ops.overview.v1` key view, columns append-only) | migration tp-022 (contract file: manual DB Migrate apply) grants role `cis_app` SELECT on the view only |
 | AA-CIS-App (tenant offboarding, AA-1093) | `catalog.v_tenant_erasure_v1` (contract `tenant.erasure.v1` ErasureRequestRow: `request_id`, `tenant_id`, `phase`, `round`, `opened_at`, `approval_expires_at`, `is_pilot`, `is_synthetic`, `app`, `step_status`, `not_before`, `approved_plan_hash`, `updated_at`), feature-detected by column, read by the jobs Lambda's `tp_tenant_erase` (op `erasure_feed` every 5 minutes, and the daily tick); `catalog.v_tenant_account_v1` markers when granted | — (CIS **reads** `tripplanner.v_tenant_erasure_report_v1`, contract ErasureReportRow: report, request, tenant, app, round, mode, status, error code, plan hash, tables, blockers, census, job, time; ids, codes, counts and hashes only) | tp-030 / tp-031 grant `cis_app` SELECT on the report view only; the CIS view's grant to `tripplanner` comes with its CIS migration |
-| AA-CIS-App (admin-editable settings, AA-1096 lane L5) | `catalog.v_app_settings_v1` (`app`, `key`, `value` jsonb, `version`, `tenant_id`, `effective_from`: per key the platform value in force, else the CIS default as version 0, plus a row per tenant override), read by `backend/shared/settings.py` (cached 25 s per container; feature-detected: 42P01 / 42501 = the code default of `backend/config.py`, equal to the CIS seed; no env var takes part since AA-1096 l5). The `tripplanner.*` keys (visitor rate limits, planning chat monthly caps, lead cap per tenant, lead hold, narration cache TTL and max_tokens, planning chat steps and max_tokens, the two hand-off switches, the planner search floors of CIS 511) are edited on the CIS admin page Platform › Settings, TripPlanner tab; the daily AI cap is the app profile row above, not a setting. Jobs Lambda op `settings` reports what a container serves | — | CIS 414 (definitions, app profile budget 5.0) and 415 (the view, SELECT to `tripplanner` only; it shows a reader its own app's rows only) |
+| AA-CIS-App (admin-editable settings, AA-1096 lane L5) | `catalog.v_app_settings_v1` (`app`, `key`, `value` jsonb, `version`, `tenant_id`, `effective_from`: per key the platform value in force, else the CIS default as version 0, plus a row per tenant override), read by `backend/shared/settings.py` (cached 25 s per container; feature-detected: 42P01 / 42501 = the code default of `backend/config.py`, equal to the CIS seed; no env var takes part since AA-1096 l5). The `tripplanner.*` keys (visitor rate limits, planning chat monthly caps, lead cap per tenant, lead hold, narration cache TTL and max_tokens, planning chat steps and max_tokens, the two hand-off switches, the planner search floors of CIS 511, the planner trip-length range of CIS 516) are edited on the CIS admin page Platform › Settings, TripPlanner tab; the daily AI cap is the app profile row above, not a setting. Jobs Lambda op `settings` reports what a container serves | — | CIS 414 (definitions, app profile budget 5.0) and 415 (the view, SELECT to `tripplanner` only; it shows a reader its own app's rows only) |
 | AA-CIS-App (AI notices, AA-1126 L2 / L4) | — | `tripplanner.outbox` events `ai.allowance_used` (an agency's monthly AI sessions, plan key `tp.ai_sessions`, are used up: one per tenant and UTC month, `backend/shared/tenant_sessions.py`) and `ai.spend_degraded` (a spend / AI budget / AI sessions check degraded under the prod spend rules: one per check and UTC day, `backend/shared/spend_bell.py`); idempotency key `<event>:<key>`, payload without personal data (tp-034 CHECK). CIS **reads** them through `tripplanner.v_ai_notices_v1` and writes its own bell rows (agency Content studio bell, admin bell). TripPlanner never writes a CIS table besides the ledger (data standards DM-5.4; CIS 274 / 351 guards) | tp-034 grants `cis_app` SELECT on the view only |
 | AA-CIS-Infra | — | — | owns the Lambdas, API Gateway, OIDC deploy role, secrets and the DB Migrate workflow that applies `migrations/` |
 

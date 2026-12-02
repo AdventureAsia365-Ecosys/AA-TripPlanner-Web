@@ -71,6 +71,8 @@ CONNECTION_SHARE_ENFORCE = "tripplanner.spend.connection_share_enforce"  # AA-11
 AGENCY_PRICES_STALE_HOURS = "tripplanner.prices.agency_stale_hours"  # AA-1152 (CIS 476)
 SEARCH_MIN_SIMILARITY = "tripplanner.search.min_similarity"  # AA-1200 (CIS 511): planner search floor (English)
 SEARCH_MIN_SIMILARITY_VI = "tripplanner.search.min_similarity_vi"  # AA-1200 (CIS 511): the Vietnamese planner's floor
+PLANNER_DAYS_MIN = "tripplanner.planner.days_min"  # AA-1223 (CIS 516): the shortest trip a traveller can ask for
+PLANNER_DAYS_MAX = "tripplanner.planner.days_max"  # AA-1223 (CIS 516): the longest
 SPEND_DEV, SPEND_PROD = "dev", "prod"
 
 
@@ -118,6 +120,8 @@ SETTINGS: dict[str, Setting] = {s.key: s for s in (
     Setting(AGENCY_PRICES_STALE_HOURS, "int", "AGENCY_PRICES_STALE_HOURS", 2, 168),
     Setting(SEARCH_MIN_SIMILARITY, "float", "SEARCH_MIN_SIMILARITY", 0, 0.9),
     Setting(SEARCH_MIN_SIMILARITY_VI, "float", "SEARCH_MIN_SIMILARITY_VI", 0, 0.9),
+    Setting(PLANNER_DAYS_MIN, "int", "PLANNER_DAYS_MIN", 1, 7),
+    Setting(PLANNER_DAYS_MAX, "int", "PLANNER_DAYS_MAX", 14, 60),
 )}
 
 

@@ -77,6 +77,9 @@ export interface ItineraryDay extends SegmentFields {
   destination_name?: string | null;
   source_tour_id?: string | null;
   source_day_index?: number | null;
+  // AA-1223: the place's own country (CIS v_destination; the trip panel's "Getting there" and countries count).
+  country?: string | null;
+  country_iso2?: string | null;
   // AA-986 L6: GET /trip marks every served stop available (mutation answers leave it out).
   available?: true;
   reason?: null;
@@ -206,6 +209,7 @@ export const COUNTRY_ISO: Record<string, string> = {
   Bhutan: "BT",
   Bangladesh: "BD",
   Pakistan: "PK",
+  Taiwan: "TW",
 };
 
 // Main international gateway airports per country. Used to suggest how a
@@ -256,9 +260,14 @@ export const COUNTRY_GATEWAY: Record<string, Gateway[]> = {
     { iata: "CNX", city: "Chiang Mai", lng: 98.962, lat: 18.767 },
   ],
   Taiwan: [{ iata: "TPE", city: "Taipei (Taoyuan)", lng: 121.233, lat: 25.08 }],
+  // AA-1223: central Vietnam too (a trip starting in Hue was sent to Siem Reap; the gateway is now picked within the
+  // first stop's own country, lib/gateways.ts).
   Vietnam: [
     { iata: "HAN", city: "Hanoi", lng: 105.807, lat: 21.221 },
     { iata: "SGN", city: "Ho Chi Minh City", lng: 106.652, lat: 10.819 },
+    { iata: "DAD", city: "Da Nang", lng: 108.199, lat: 16.044 },
+    { iata: "HUI", city: "Hue (Phu Bai)", lng: 107.703, lat: 16.401 },
+    { iata: "CXR", city: "Nha Trang (Cam Ranh)", lng: 109.219, lat: 11.998 },
   ],
   Cambodia: [{ iata: "REP", city: "Siem Reap", lng: 103.813, lat: 13.411 }],
 };
