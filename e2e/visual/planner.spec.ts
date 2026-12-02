@@ -319,10 +319,15 @@ test("reorder by a touch drag of the handle at 390", async ({ page }, info) => {
   const y1 = to!.y + to!.height / 2 + 12;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 7; i++) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / 8 }] });
   }
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  // A quick flick: the last move and the release are sent together, so the release can arrive before the last move
+  // has rendered; the stop must still land where the finger let go (it once landed one slot short, S301).
+  await Promise.all([
+    cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y1 }] }),
+    cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+  ]);
   await expect.poll(() => mock.reorders.length).toBe(1);
   expect(mock.reorders[0]).toEqual([B, C, D, A]);
   await expect.poll(() => stopNames(page)).toEqual([

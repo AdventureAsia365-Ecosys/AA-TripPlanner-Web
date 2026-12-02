@@ -70,7 +70,15 @@ export default function DayList({
   const { activeStopId, selectedStop, hoverStop, selectStop } = useStopSync();
   const listRef = useRef<HTMLOListElement | null>(null);
   const [openStop, setOpenStop] = useState<string | null>(null);
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const [drag, setDragState] = useState<Drag | null>(null);
+  // The live drag, written in the same pointer event: a release read from the last rendered state can be one move
+  // behind (a quick flick lets pointerup run before the last pointermove has rendered), and the stop then lands one
+  // slot short of where the finger let go. The state copy only draws the drag.
+  const dragRef = useRef<Drag | null>(null);
+  const setDrag = (d: Drag | null) => {
+    dragRef.current = d;
+    setDragState(d);
+  };
   const [announce, setAnnounce] = useState("");
   // The handle to focus again once the moved row is drawn in its new place (keyboard moves keep focus on it).
   const refocus = useRef<string | null>(null);
@@ -155,14 +163,15 @@ export default function DayList({
     setDrag({ kind, from: index, to: index, startY: e.clientY, dy: 0, centres, moved: false });
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const dy = e.clientY - drag.startY;
-    if (!drag.moved && Math.abs(dy) < DRAG_START_PX) return;
-    setDrag({ ...drag, dy, moved: true, to: dropIndex(drag.centres, drag.centres[drag.from] + dy, drag.from) });
+    const d = dragRef.current;
+    if (!d) return;
+    const dy = e.clientY - d.startY;
+    if (!d.moved && Math.abs(dy) < DRAG_START_PX) return;
+    setDrag({ ...d, dy, moved: true, to: dropIndex(d.centres, d.centres[d.from] + dy, d.from) });
   };
   const onPointerUp = (handleId: string, label: string) => {
-    if (!drag) return;
-    const d = drag;
+    const d = dragRef.current;
+    if (!d) return;
     setDrag(null);
     skipClick.current = true;
     if (!d.moved) toggleMenu(handleId);
