@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.20.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.19.0...v0.20.0) (2026-12-02)
+
+
+### Features
+
+* planner search similarity floor and a real empty state ([#317](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/317)) ([1d07b09](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/1d07b098dddc2ecd129f76876d5f43ba97eae462))
+* skip link and a page heading on the planner ([#316](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/316)) ([d026bef](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/d026befde505b2abe932498718430daaff91666a))
+
+
+### Bug Fixes
+
+* a quick touch drag of a stop lands where the finger lets go ([#329](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/329)) ([42fb776](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/42fb776b0a8a4beb3038e9d011bdc98b9a6b3631))
+* bump cross-spawn for GHSA-ghv9-86vm-4v8m ([#318](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/318)) ([a948176](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/a9481766e7873e0a3184325cfd8a833de304c773))
+* no Adventure Asia marks or gold on agency pages ([#327](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/327)) ([7ce867e](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/7ce867e196dc495070e962c5cb344a7f9bce2db3))
+* the preview page map sends only the site origin to Mapbox ([#322](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/322)) ([4a7bd9c](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/4a7bd9cc7f8fe79ccbc71612c1b08cb81528a9dc))
+* trip trust details - synthetic add-ons hidden, Getting there from the first stop, typeable days ([#325](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/325)) ([92d8bd4](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/92d8bd46768f59e925fd5b5de8cbde3abb413dee))
+
 ## [0.19.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.18.0...v0.19.0) (2026-11-30)
 
 
