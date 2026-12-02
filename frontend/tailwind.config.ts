@@ -72,12 +72,13 @@ const config: Config = {
         script: ["var(--tp-text-script)", { lineHeight: "1.05", fontWeight: "400" }],
         "script-sm": ["var(--tp-text-script-sm)", { lineHeight: "1.1", fontWeight: "400" }],
       },
-      // New names, so the planner's rounded-lg / rounded-xl keep their Tailwind values.
+      // New names, so the planner's rounded-lg / rounded-xl keep their Tailwind values. AA-1201: tile / card / panel read
+      // TripPlanner's pinned radii (ui/tokens.css), the same 12 / 16 / 24 px as before the kit's one radius table.
       borderRadius: {
         chip: "var(--aa-radius-sm)",
-        tile: "var(--aa-radius-md)",
-        card: "var(--aa-radius-lg)",
-        panel: "var(--aa-radius-xl)",
+        tile: "var(--tp-radius-tile)",
+        card: "var(--tp-radius-card)",
+        panel: "var(--tp-radius-panel)",
         pill: "var(--aa-radius-pill)",
       },
       spacing: {
