@@ -8,8 +8,8 @@ import {
   fetchTripLegs,
   hasMapboxToken,
   MAPBOX_TOKEN,
-  nearestGateway,
 } from "@/lib/mapbox";
+import { gatewayFor } from "@/lib/gateways";
 import {
   APPROXIMATE_LABEL,
   LINE_COLOR,
@@ -700,10 +700,16 @@ export default function MapView() {
     // full story (flight in -> route -> flight out). A one-stop trip still
     // gets both a fly-in and fly-out cue. When the same gateway serves both
     // ends we show it once.
+    // AA-1223: within each end stop's own country (lib/gateways.ts), never a gateway abroad.
     const first = stops[0];
     const last = stops[stops.length - 1];
-    const arrivalGw = first ? nearestGateway(first) : null;
-    const departureGw = last ? nearestGateway(last) : null;
+    const stopItem = (i: number) => {
+      const p = plan.stops[i];
+      const d = p ? itinerary.find((x) => x.component_id === p.componentId) : undefined;
+      return p ? { lng: p.coord[0], lat: p.coord[1], country: d?.country, country_iso2: d?.country_iso2 } : undefined;
+    };
+    const arrivalGw = gatewayFor(stopItem(0));
+    const departureGw = gatewayFor(stopItem(plan.stops.length - 1));
     const gatewayFeatures: GeoJSON.Feature[] = [];
     const gatewayArcs: [number, number][][] = [];
     const seenGateway = new Set<string>();

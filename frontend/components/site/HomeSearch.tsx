@@ -3,7 +3,7 @@
 // AA-812 — search-first hero form (trip.com pattern, AA flavour): where, how many days, how many
 // travellers → "Plan my trip" opens the map planner with the route finder pre-filled.
 // AA-995 (spec §4.1 row 3) — the white search card that overlaps the hero: "Where to" select, "How long"
-// chips 5/7/10/14 (plus "Other" for any length 2–30, so no length the old number field allowed is lost),
+// chips 5/7/10/14 (plus "Other" for any length in the planner's range, so no length the old number field allowed is lost),
 // a travellers stepper and the gold "Plan my trip" button. Targets >= 44 px.
 // Layout (S255 final review): the "How long" row needs ~460 px for its five pills, so one row only fits from xl
 // (card = page column, 1184 px): Where · How long (its content width) · Travellers · button, hairlines between.
@@ -13,6 +13,7 @@
 import { useState } from "react";
 import { Icon, buttonClass } from "@/ui";
 import { formatDays } from "@/lib/text";
+import { DEFAULT_DAY_RANGE, checkDays, rangeHint, type DayRange } from "@/lib/dayRange";
 
 const DAY_PRESETS = [5, 7, 10, 14];
 
@@ -40,18 +41,33 @@ export function clampCount(raw: string, min: number, max: number, fallback: numb
 const TRAVELLERS_MIN = 1;
 const TRAVELLERS_MAX = 20;
 
-export default function HomeSearch({ countries }: { countries: CountryChoice[] }) {
+// AA-1223 (UI audit F9 / H-3): the range is the planner settings' (lib/dayRange.ts, read by the page); a length brought
+// inside it says so next to the field ("Choose 2–30 days"), never a silent clamp.
+export default function HomeSearch({
+  countries,
+  dayRange = DEFAULT_DAY_RANGE,
+}: {
+  countries: CountryChoice[];
+  dayRange?: DayRange;
+}) {
   const [country, setCountry] = useState("");
   // Raw strings while typing; numbers only on blur / submit.
   const [daysRaw, setDaysRaw] = useState("7");
+  const [daysNote, setDaysNote] = useState(false);
   const [travellersRaw, setTravellersRaw] = useState("2");
-  const days = clampCount(daysRaw, 2, 30, 7);
+  const daysCheck = checkDays(daysRaw, dayRange, 7);
+  const days = daysCheck.days;
   const travellers = clampCount(travellersRaw, TRAVELLERS_MIN, TRAVELLERS_MAX, 2);
-  const preset = DAY_PRESETS.includes(days) && daysRaw === String(days);
+  const presets = DAY_PRESETS.filter((d) => d >= dayRange.min && d <= dayRange.max);
+  const preset = presets.includes(days) && daysRaw === String(days);
+  const settleDays = () => {
+    setDaysNote(!daysCheck.ok && daysCheck.reason !== "empty");
+    setDaysRaw(String(days));
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    setDaysRaw(String(days));
+    settleDays();
     setTravellersRaw(String(travellers));
     // AA-1038: a document load, never a client-side push: the web ACL hands the planner its AWS WAF token on the
     // planner's own document load (lib/plannerNav.ts).
@@ -97,8 +113,8 @@ export default function HomeSearch({ countries }: { countries: CountryChoice[] }
           <span aria-hidden className={label}><Icon name="calendar" className="h-3.5 w-3.5" /> How long</span>
           {/* Own horizontal scroll on a narrow screen; the page never scrolls sideways. */}
           <div className="tp-noscrollbar -m-1.5 flex items-center gap-1.5 overflow-x-auto p-1.5">
-            {DAY_PRESETS.map((d) => (
-              <button key={d} type="button" onClick={() => setDaysRaw(String(d))} aria-pressed={preset && days === d} className={chip(preset && days === d)}>
+            {presets.map((d) => (
+              <button key={d} type="button" onClick={() => { setDaysRaw(String(d)); setDaysNote(false); }} aria-pressed={preset && days === d} className={chip(preset && days === d)}>
                 {formatDays(d)}
               </button>
             ))}
@@ -107,16 +123,21 @@ export default function HomeSearch({ countries }: { countries: CountryChoice[] }
               <input
                 type="number"
                 inputMode="numeric"
-                min={2}
-                max={30}
+                min={dayRange.min}
+                max={dayRange.max}
                 value={daysRaw}
-                onChange={(e) => setDaysRaw(e.target.value)}
-                onBlur={() => setDaysRaw(String(days))}
+                aria-describedby="home-days-hint"
+                onChange={(e) => { setDaysRaw(e.target.value); setDaysNote(false); }}
+                onBlur={settleDays}
                 className="w-10 bg-transparent text-center text-small font-semibold text-k-ink outline-none"
               />
               <span aria-hidden>days</span>
             </label>
           </div>
+          {/* AA-1223: says the range when a typed length was brought inside it (live region, read on blur). */}
+          <p id="home-days-hint" role="status" aria-live="polite" className="text-small text-k-muted empty:hidden">
+            {daysNote ? rangeHint(dayRange) : ""}
+          </p>
         </fieldset>
 
         <div className={field} role="group" aria-labelledby="home-travellers-label">

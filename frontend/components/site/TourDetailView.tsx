@@ -34,6 +34,7 @@ import { formatFromPrice, fromPriceOffer } from "@/lib/fromPrice";
 import { clip, coverAlt, daysText, splitLines, titleCase } from "@/lib/text";
 import { routeLines, routePoints } from "@/lib/tourMap";
 import { AiNotice, Badge, ButtonLink, Icon } from "@/ui";
+import { linkDays } from "@/lib/dayRange";
 
 /** Set on a preview of an unpublished tour (AA-1181 b): when its link stops working (ISO time). */
 export type TourPreviewInfo = { expiresAt: string };
@@ -43,7 +44,8 @@ export type TourPreviewInfo = { expiresAt: string };
 function planHref(t: TourDetail, ask = false): string {
   const p = new URLSearchParams({ tour: t.tour_id, source: t.source_id });
   if (t.country) p.set("country", t.country);
-  if (t.duration_days) p.set("days", String(Math.max(2, Math.min(30, t.duration_days))));
+  // AA-1223: the tour's own length; the planner brings it inside its range (planner settings, lib/dayRange.ts)
+  if (t.duration_days) p.set("days", String(linkDays(t.duration_days)));
   if (ask) p.set("ask", "1");
   return `/plan?${p}`;
 }

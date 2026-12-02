@@ -18,6 +18,7 @@ import { whenIdle } from "./idle";
 import { reorderLocally } from "./itineraryOrder";
 import { createOrderSaver } from "./orderSaver";
 import { applySteps, type ChatProposal } from "./planChat";
+import type { DayRange } from "./dayRange";
 import { activeStop as pickActiveStop, photoKey, type StopSelection, type SyncSource } from "./stopSync";
 import { idsStorageKey } from "./plannerTenant";
 import type { LeadBody } from "./leadForm";
@@ -130,6 +131,8 @@ export interface PlanIntent {
   // its stable catalog source_id: resolves the CURRENT tour_id if the tour was re-uploaded
   sourceId?: string;
   ask?: boolean;
+  // AA-1223: the trip-length range the planner accepts (CIS settings via lib/dayRange.ts; the default when absent)
+  dayRange?: DayRange;
 }
 
 const TripContext = createContext<TripState | null>(null);

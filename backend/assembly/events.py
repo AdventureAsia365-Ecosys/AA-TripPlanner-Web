@@ -49,6 +49,7 @@ COMPONENTS_SQL = """
     SELECT c.component_id AS id, c.name, c.activity, c.duration_hint, c.text_extract,
            c.source_id AS source_tour_id, c.day_index AS source_day_index, c.destination_id,
            d.name AS destination_name, d.lat AS lat, d.lng AS lng, d.located_by, d.precision,
+           d.country AS country, d.country_iso2 AS country_iso2,
            c.segment, c.segment_basis, c.segment_from_destination_id, c.segment_to_destination_id, c.segment_km
     FROM catalog.v_tour_component c
     JOIN catalog.v_destination d ON d.destination_id = c.destination_id
@@ -216,6 +217,10 @@ async def current_itinerary_and_missing(conn: _Conn, trip_id: str) -> tuple[list
             # AA-847: how the point was located (ADR 0007: 'area' is drawn as an area)
             "located_by": e.get("located_by"),
             "precision": e.get("precision"),
+            # AA-1223: the place's own country (CIS v_destination, places keep their ISO country): the trip panel's
+            # "Getting there" gateway and its countries count, never a guess from the nearest airport
+            "country": e.get("country"),
+            "country_iso2": e.get("country_iso2"),
             # AA-847 slice 6d: the day's stretch of a line (None when the stop is not on a line)
             **{k: e.get(k) for k in SEGMENT_KEYS},
         }

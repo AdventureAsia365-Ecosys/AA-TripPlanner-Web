@@ -24,7 +24,7 @@ import SiteFooter from "@/components/site/SiteFooter";
 import SiteHeader from "@/components/site/SiteHeader";
 import TourCard from "@/components/site/TourCard";
 import TourCarousel from "@/components/site/TourCarousel";
-import { getCountries, getTours, siteUrl } from "@/lib/catalog";
+import { getCountries, getDayRange, getTours, siteUrl } from "@/lib/catalog";
 import type { CountrySummary, TourCard as TourCardData } from "@/lib/catalogTypes";
 import { firstUseOfCover, gridWithPhotos, type RibbonItem } from "@/lib/photos";
 import { coverAlt } from "@/lib/text";
@@ -86,10 +86,11 @@ export default async function HomePage() {
   if (rendersOnRequest()) await connection();
   // The ribbon reads a longer featured list than the row (S253): the catalogue reuses a few covers on many tours, so 9
   // tours plus the country covers gave 7 unique photos, under the 8 the ribbon needs to move. Both reads are ISR-cached.
-  const [countriesRes, toursRes, ribbonRes] = await Promise.all([
+  const [countriesRes, toursRes, ribbonRes, dayRange] = await Promise.all([
     getCountries(),
     getTours({ sort: "featured", limit: 9 }),
     getTours({ sort: "featured", limit: RIBBON_TOUR_LIMIT }),
+    getDayRange(),   // AA-1223: the "How long" field's range (planner settings)
   ]);
   const countries = countriesRes.ok ? countriesRes.data.countries : [];
   const tours = toursRes.ok ? toursRes.data.tours : [];
@@ -139,7 +140,10 @@ export default async function HomePage() {
           {/* Card = the page column (aligned with the header and the hero text), not 1040 px: the one-row search
               needs that width for the five "How long" pills (S255 final review, see HomeSearch). */}
           <div className="mx-auto -mt-12 max-w-page px-gutter md:-mt-14">
-            <HomeSearch countries={countries.map((c) => ({ country: c.country, tour_count: c.tour_count }))} />
+            <HomeSearch
+              countries={countries.map((c) => ({ country: c.country, tour_count: c.tour_count }))}
+              dayRange={dayRange}
+            />
             {!countriesRes.ok && (
               <p className="mt-2 text-caption font-normal text-k-muted">
                 Destinations could not be loaded just now. You can still open the planner.

@@ -17,6 +17,7 @@ import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { ROUTES, formatDaysIn } from "@/lib/planner.messages";
 import { Icon } from "@/ui/Icon";
 import type { RouteProposal } from "@/lib/types";
+import { DEFAULT_DAY_RANGE, checkDays, clampDays } from "@/lib/dayRange";
 
 function placesLine(p: RouteProposal): string {
   const names: string[] = [];
@@ -56,13 +57,24 @@ function RoutePlanner({ compact }: { compact: boolean }) {
   const { copy } = useBrand(); // AA-1115: an unnamed tour is "AA tour" on AA's planner only
   // AA-812: pre-filled from the home search / a tour page (/plan?country=&days=&travellers=).
   const [country, setCountry] = useState<string>(intent.country ?? filters.country ?? "");
-  const [days, setDays] = useState<number>(Math.max(2, Math.min(30, intent.days ?? 7)));
+  // AA-1223 (UI audit B2-1): the field keeps the raw text while typing ("12" stays 12); the value is checked on blur
+  // and when the finder runs, against the planner settings' range, and a value brought inside it says the range.
+  const dayRange = intent.dayRange ?? DEFAULT_DAY_RANGE;
+  const [daysRaw, setDaysRaw] = useState<string>(String(clampDays(intent.days ?? 7, dayRange)));
+  const [daysNote, setDaysNote] = useState(false);
+  const daysCheck = checkDays(daysRaw, dayRange, 7);
+  const days = daysCheck.days;
+  const settleDays = () => {
+    setDaysNote(!daysCheck.ok);
+    setDaysRaw(String(days));
+  };
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState<number | null>(null);
   const [proposals, setProposals] = useState<RouteProposal[] | null>(null);
   const [open, setOpen] = useState(!compact);
 
   const find = async () => {
+    settleDays();
     if (!country) return;
     setLoading(true);
     setRoutePreview(null);
@@ -137,10 +149,15 @@ function RoutePlanner({ compact }: { compact: boolean }) {
         <input
           aria-label={t("days")}
           type="number"
-          min={2}
-          max={30}
-          value={days}
-          onChange={(e) => setDays(Math.max(2, Math.min(30, Number(e.target.value) || 2)))}
+          inputMode="numeric"
+          min={dayRange.min}
+          max={dayRange.max}
+          value={daysRaw}
+          aria-describedby="route-days-hint"
+          aria-invalid={daysNote || undefined}
+          onChange={(e) => setDaysRaw(e.target.value)}
+          onBlur={settleDays}
+          onKeyDown={(e) => { if (e.key === "Enter") void find(); }}
           className="aa-focus w-16 rounded-lg border border-k-line bg-k-card px-2 py-1.5 text-xs text-k-ink"
         />
         <button
@@ -151,6 +168,9 @@ function RoutePlanner({ compact }: { compact: boolean }) {
           {loading ? t("finding") : t("find")}
         </button>
       </div>
+      <p id="route-days-hint" role="status" aria-live="polite" className="mt-1 text-[11px] text-k-muted empty:hidden">
+        {daysNote ? t("daysRange", dayRange.min, dayRange.max) : ""}
+      </p>
 
       {proposals && proposals.length === 0 && (
         <p className="mt-2 text-[11px] text-k-muted">

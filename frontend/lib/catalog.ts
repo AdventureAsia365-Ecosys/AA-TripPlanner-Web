@@ -6,6 +6,7 @@
 // Never import this from a Client Component (it reads server-only env vars).
 
 import { CATALOG_CACHE_TAG } from "./catalogPurge.ts";
+import { dayRangeFrom, type DayRange } from "./dayRange.ts";
 import type {
   CountrySummary,
   DestinationPage,
@@ -81,6 +82,13 @@ export function getTour(slug: string): Promise<Result<TourDetail>> {
 // lifecycle event, so a tour AA retires leaves the tenant page too.
 export function getTenantTour(path: string): Promise<Result<TenantTourDetail>> {
   return browseGet<TenantTourDetail>(path);
+}
+
+// AA-1223: the planner's trip-length range (CIS settings tripplanner.planner.days_min / days_max, CIS 518), cached like
+// the catalog reads (a settings change shows within CATALOG_REVALIDATE_S). Never fails: the default range otherwise.
+export async function getDayRange(): Promise<DayRange> {
+  const res = await browseGet<unknown>(`/browse/planner-settings`);
+  return dayRangeFrom(res.ok ? res.data : null);
 }
 
 export function getCountries(): Promise<Result<{ countries: CountrySummary[] }>> {
