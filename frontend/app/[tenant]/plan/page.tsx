@@ -12,7 +12,7 @@ import { notFound } from "next/navigation";
 import PlannerApp from "../../plan/PlannerApp";
 import { parseIntent } from "@/lib/planIntent";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
-import { plannerBrandCss } from "@/lib/tenantBrand";
+import { agencyBrandCss } from "@/lib/tenantBrand";
 import { plannerLang } from "@/lib/planner.messages";
 
 type Props = {
@@ -32,7 +32,7 @@ export default async function TenantPlanPage({ params, searchParams }: Props) {
   if (!isTenantSlug(tenant)) notFound();
   const site = await resolveTenant(tenant);
   if (!site) notFound();
-  const brand = plannerBrandCss(site.theme);
+  const brand = agencyBrandCss(site);
   return (
     <>
       {brand && <style data-testid="tenant-brand">{brand}</style>}

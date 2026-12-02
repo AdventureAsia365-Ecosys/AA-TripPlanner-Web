@@ -5,9 +5,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { KIT_DARK_CARD, KIT_LIGHT, contrast, resolveBrandTheme } from "../ui/core/brandTheme.ts";
+import { KIT_DARK_CARD, KIT_LIGHT, NEUTRAL_TENANT_THEME, contrast, resolveBrandTheme } from "../ui/core/brandTheme.ts";
+import { DEMO_TENANT_SLUG } from "./leadForm.ts";
 import {
-  BAND_DARK, BAND_LIGHT, KIT_DARK_BG, bandAccent, completeTheme, darkFamily, mix, plannerBrandCss, readableShade,
+  BAND_DARK, BAND_LIGHT, KIT_DARK_BG, NEUTRAL_AGENCY_CSS, agencyBrandCss, bandAccent, completeTheme, darkFamily, mix,
+  plannerBrandCss, readableShade,
 } from "./tenantBrand.ts";
 
 // An invented agency brand: a teal accent and a deep teal for text (the S285 rehearsal tenant had a theme like it).
@@ -95,6 +97,29 @@ test("every agency page renders the planner brand block, not the kit's alone", (
   for (const p of pages) {
     const src = readFileSync(p, "utf8");
     assert.ok(!src.includes("brandThemeCss("), `${p} uses the kit block alone`);
-    if (src.includes("tenant-brand")) assert.ok(src.includes("plannerBrandCss("), p);
+    // AA-1224: agencyBrandCss, so an agency without a usable accent gets the neutral theme, never AA's gold.
+    if (src.includes("tenant-brand")) assert.ok(src.includes("agencyBrandCss(site)"), p);
   }
+});
+
+// AA-1224 (S300 UI audit X-2): an agency without a usable accent wore the kit's default accent, AA's gold.
+test("agencyBrandCss: an agency without a usable accent is slate in both themes, never the kit's gold", () => {
+  const slate = NEUTRAL_TENANT_THEME.accent;
+  for (const theme of [{}, null, { accent: "teal" }, { "accent-deep": "#14485a" }]) {
+    const css = agencyBrandCss({ slug: "atlas-hearth", theme });
+    assert.equal(css, NEUTRAL_AGENCY_CSS, JSON.stringify(theme));
+    assert.ok(css.includes(`--aa-accent:${slate};`));
+    assert.ok(/html\[data-theme=dark\] body\{[^}]*--aa-accent:#[0-9a-f]{6};/.test(css), "a dark accent of its own");
+    assert.ok(css.includes("--tp-band-accent:") && css.includes("--tp-map-fill:"), "band and map follow too");
+    for (const gold of KIT_GOLDS) assert.ok(!css.toLowerCase().includes(gold), gold);
+    assert.ok(!/["'<>&]/.test(css));
+  }
+  // Every derived dark pair reads: the label on the dark accent, the dark deep on the dark card.
+  const dark = darkFamily(NEUTRAL_TENANT_THEME);
+  assert.ok(contrast(dark["on-accent"] as string, dark.accent as string) >= 4.5);
+  assert.ok(contrast(dark.accent as string, KIT_DARK_CARD) >= 3);
+  assert.ok(contrast(dark["accent-deep"] as string, KIT_DARK_CARD) >= 4.5);
+  // An agency's own theme is unchanged; the AA-hosted demo keeps AA's gold (no block).
+  assert.equal(agencyBrandCss({ slug: "atlas-hearth", theme: TEAL }), plannerBrandCss(TEAL));
+  assert.equal(agencyBrandCss({ slug: DEMO_TENANT_SLUG, theme: {} }), "");
 });

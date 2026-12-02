@@ -128,9 +128,28 @@ const AA_PAGES = [
 const AA_STATIC_404 = ".next/server/app/_not-found.html";
 const AA_404_MARKUP = /<header[^>]*class="tp-header[\s\S]*>Off the trail<[\s\S]*<footer[^>]*>[\s\S]*© Adventure Asia<\/p>/;
 
-// One agency page: the expected status, no brand word anywhere in the HTML, the agency's name on a 200.
-function agencyPageProblems(where, r, status) {
+// AA-1224 (S300 UI audit X-1, X-2): Adventure Asia's marks are images and colours too. The invented agency has no theme
+// ({} above), so its pages must wear the neutral slate (ui/core/brandTheme.ts NEUTRAL_TENANT_THEME), carry their own
+// inline favicon instead of the root /icon.svg (AA's logo mark), and draw no mountain lines (the same mark).
+const NEUTRAL_ACCENT = "--aa-accent:#35495e;";
+const AA_ICON_LINK = /<link[^>]*rel="(?:shortcut )?icon"[^>]*href="\/icon\.svg/;
+const AGENCY_ICON_LINK = /<link[^>]*rel="icon"[^>]*href="data:image\/svg\+xml,/;
+const MOUNTAIN_MOTIF = "M2 58 32 20l14 16 20-30 26 34 12-12 14 30";
+
+// The agency 404 (components/TenantNotFound.tsx) under a dynamic route is rendered in the browser by Next, so its
+// neutral block is not in the HTML: the brand block is checked on 200 pages, the icon and motif on every page.
+function agencyMarkProblems(where, html, status) {
   const problems = [];
+  if (AA_ICON_LINK.test(html)) problems.push(`${where}: links Adventure Asia's favicon (/icon.svg)`);
+  if (!AGENCY_ICON_LINK.test(html)) problems.push(`${where}: no agency favicon (inline SVG)`);
+  if (html.includes(MOUNTAIN_MOTIF)) problems.push(`${where}: draws Adventure Asia's mountain motif`);
+  if (status === 200 && !html.includes(NEUTRAL_ACCENT)) problems.push(`${where}: no neutral brand block for an agency without a theme`);
+  return problems;
+}
+
+// One agency page: the expected status, no brand word anywhere in the HTML, the agency's name on a 200, no AA mark.
+function agencyPageProblems(where, r, status) {
+  const problems = agencyMarkProblems(where, r.html, status);
   if (r.status !== status) problems.push(`${where}: status ${r.status}, expected ${status}`);
   const hit = r.html.match(BRAND_RE);
   if (hit) {
@@ -153,9 +172,10 @@ async function checkAgencyPages(port, failures) {
 async function checkAaPages(port, failures) {
   for (const [label, path, status] of AA_PAGES) {
     const r = await get(port, path, null);
-    const ok = r.status === status && /Adventure Asia/.test(r.html);
-    if (!ok) failures.push(`${label} (${path}): status ${r.status} (expected ${status}), or the AA brand is missing`);
-    console.log(`${ok ? "ok  " : "FAIL"} ${label} (${path}): ${r.status}, keeps the AA brand`);
+    // AA-1224: and AA's own favicon (the control for the agency favicon check).
+    const ok = r.status === status && /Adventure Asia/.test(r.html) && AA_ICON_LINK.test(r.html);
+    if (!ok) failures.push(`${label} (${path}): status ${r.status} (expected ${status}), or the AA brand or icon is missing`);
+    console.log(`${ok ? "ok  " : "FAIL"} ${label} (${path}): ${r.status}, keeps the AA brand and icon`);
   }
 }
 
