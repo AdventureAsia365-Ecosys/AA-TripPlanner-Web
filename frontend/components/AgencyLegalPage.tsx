@@ -1,7 +1,7 @@
 // AA-1115 (root ADR 0019 d10 / d11) — the shell of an agency's own legal pages (/{slug}/privacy, /{slug}/terms; on the
 // agency's own domain /privacy and /terms, which proxy.ts rewrites here). The agency's bar (its trading name, its brand
 // tokens), the page's title band, a draft banner that is always visible while the text is not approved, and a readable
-// column. No Adventure Asia logo, footer or contact: the agency is responsible for the trips its travellers send it.
+// column. No Adventure Asia logo, motif, footer or contact: the agency is responsible for the trips its travellers send it.
 // Same section component as AA's legal pages (components/site/LegalPage.tsx LegalSection), so both read alike.
 import type { ReactNode } from "react";
 import Header from "@/components/Header";
@@ -53,7 +53,8 @@ export default function AgencyLegalPage({
     <div className="min-h-screen bg-k-bg text-k-ink" data-testid="agency-legal-page">
       <Header agency={{ slug: site.slug, name: site.name }} />
       <main id="main">
-        <PageIntro title={title} lead={`${LEGAL_VERSION} · last updated ${LEGAL_UPDATED}`} />
+        {/* AA-1224: no mountain motif, it is Adventure Asia's logo mark. */}
+        <PageIntro title={title} lead={`${LEGAL_VERSION} · last updated ${LEGAL_UPDATED}`} motif={false} />
         <div className="mx-auto max-w-3xl px-gutter pb-section pt-10">
           {/* A document load, as every way into the planner (lib/plannerNav.ts). */}
           <a

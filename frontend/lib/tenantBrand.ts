@@ -18,7 +18,16 @@
 // (--tp-map-fill / --tp-map-line / --tp-map-label, lib/mapAccent.ts): MapView reads them when the map loads.
 // Follow-up: the derivation belongs in the kit core brand layer (CIS frontend/app/_kit/core/brandTheme.ts) so every
 // app gets it; it lives here until that change is made there and synced.
-import { BRAND_TOKENS, KIT_DARK_CARD, KIT_LIGHT, brandThemeCss, contrast, onColour, type BrandToken } from "../ui/core/brandTheme.ts";
+// AA-1224 (S300 UI audit X-2): an agency whose theme has no usable accent wore the kit's default accent, which is
+// Adventure Asia's gold. agencyBrandCss(site) gives such an agency the kit's neutral tenant theme (slate,
+// ui/core/brandTheme.ts NEUTRAL_TENANT_THEME) through the same derivation, so its dark family, band accent and map
+// colours are slate too; the AA-hosted demo tenant keeps AA's gold. NEUTRAL_AGENCY_CSS is that block for the pages that
+// cannot know the agency (the agency 404 and the lookup error of app/[tenant]/).
+import {
+  BRAND_TOKENS, KIT_DARK_CARD, KIT_LIGHT, NEUTRAL_TENANT_THEME, brandThemeCss, contrast, onColour, tenantTheme,
+  type BrandToken,
+} from "../ui/core/brandTheme.ts";
+import { isAgencyPlanner } from "./leadForm.ts";
 import { MAP_ACCENT_VARS, type MapAccent } from "./mapAccent.ts";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -142,3 +151,12 @@ export function plannerBrandCss(theme: unknown): string {
   if (map) css += `body{${(Object.keys(MAP_ACCENT_VARS) as (keyof MapAccent)[]).map((r) => `${MAP_ACCENT_VARS[r]}:${map[r]};`).join("")}}`;
   return css;
 }
+
+/** The brand block of a page under /{slug}: the agency's theme, or the neutral tenant theme when it sets no usable
+ * accent (never AA's gold on an agency's site). The AA-hosted demo tenant keeps its own theme (none: AA's gold). */
+export function agencyBrandCss(site: { slug: string; theme: unknown }): string {
+  return plannerBrandCss(isAgencyPlanner(site.slug) ? tenantTheme(site.theme) : site.theme);
+}
+
+/** The neutral agency block (slate in both themes), for agency pages that cannot resolve the agency. */
+export const NEUTRAL_AGENCY_CSS = plannerBrandCss(NEUTRAL_TENANT_THEME);
