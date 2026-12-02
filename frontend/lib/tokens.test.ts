@@ -69,3 +69,15 @@ test("customer pages use the AA-995 token scales, not raw values", () => {
   }
   assert.deepEqual(hits, []);
 });
+
+// AA-1201: the kit core moved to one radius table (md 8, lg 12, xl 16, 2xl 24); the customer pages keep their AA-995
+// radii (tile 12, card 16, panel 24) through TripPlanner's own --tp-radius-* until the card change ships with shots.
+test("rounded-tile / card / panel read the pinned --tp-radius-* values (12 / 16 / 24 px)", () => {
+  const css = readFileSync(new URL("../ui/tokens.css", import.meta.url), "utf8");
+  const cfg = readFileSync(new URL("../tailwind.config.ts", import.meta.url), "utf8");
+  for (const [name, px] of [["tile", 12], ["card", 16], ["panel", 24]] as const) {
+    assert.match(css, new RegExp(`--tp-radius-${name}:\\s*${px}px;`), `--tp-radius-${name} is ${px}px`);
+    assert.match(cfg, new RegExp(`${name}: "var\\(--tp-radius-${name}\\)"`), `rounded-${name} reads --tp-radius-${name}`);
+  }
+  assert.match(cfg, /chip: "var\(--aa-radius-sm\)"/, "chip stays on the kit's sm (6 px, unchanged)");
+});

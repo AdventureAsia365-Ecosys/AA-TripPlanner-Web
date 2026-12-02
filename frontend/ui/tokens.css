@@ -73,6 +73,13 @@
   --tp-gutter:    16px;
   --tp-header-h:  56px;
 
+  /* Radii of the customer pages, pinned (AA-1201). The kit core moved to one radius table (sm 6, md 8, lg 12, xl 16,
+     2xl 24) shared with the admin apps; TripPlanner keeps its AA-995 values until the planned card 16 -> 12 px change
+     ships with before / after screenshots, then rounded-tile / card / panel point at --aa-radius-lg / xl / 2xl again. */
+  --tp-radius-tile:  12px;
+  --tp-radius-card:  16px;
+  --tp-radius-panel: 24px;
+
   /* Motion (spec §1.4): the kit's --aa-dur-* collapse under data-motion="reduce" (ui/core/tokens.css).
      Hero settle (immersive graft, replaces the 16 s Ken Burns): plays once, under 5 s, so WCAG
      2.2.2 needs no pause control for it. */
