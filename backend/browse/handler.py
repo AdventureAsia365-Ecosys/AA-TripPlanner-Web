@@ -9,7 +9,7 @@ Routes:
       and the read-only share / print view)
   GET /browse/routes?country=Nepal&days=10   (AA-674: whole-route proposals from real tours; days in the planner range)
       &tenant=<slug> on countries, routes and tour-route: an agency's planner, only the tours it sells (AA-1130)
-  GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 518 settings, for the pages)
+  GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 516 settings, for the pages)
   GET /browse/tour-route?tour_id=<uuid>&source_id=<id>  (AA-812: one tour's whole route, for
       "Customise"; source_id, when known, resolves the current tour_id)
   GET /browse/catalog/tours?country=&min_days=&max_days=&month=&sort=&limit=&offset=
@@ -307,7 +307,7 @@ def _one(query: dict, key: str) -> str:
 
 
 def days_range() -> tuple[int, int]:
-    """AA-1223: the planner's trip-length range (days_min, days_max) from the settings snapshot (CIS 518; the code
+    """AA-1223: the planner's trip-length range (days_min, days_max) from the settings snapshot (CIS 516; the code
     defaults when unreadable). The two keys' bounds do not overlap (1-7, 14-60), so min < max always holds."""
     return (int(settings.get(settings.PLANNER_DAYS_MIN)), int(settings.get(settings.PLANNER_DAYS_MAX)))
 

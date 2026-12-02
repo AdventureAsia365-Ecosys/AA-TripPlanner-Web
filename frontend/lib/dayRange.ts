@@ -1,6 +1,6 @@
 // AA-1223 (S300 UI audit B2-1 / F9 / P0-13) — the trip length, in days, a traveller can ask the planner for.
 //
-// The range is two CIS platform settings (tripplanner.planner.days_min / days_max, CIS 518), served by the browse
+// The range is two CIS platform settings (tripplanner.planner.days_min / days_max, CIS 516), served by the browse
 // Lambda at GET /browse/planner-settings and read on the server by the pages (lib/catalog.ts getDayRange). The home
 // search, the route finder and a /plan link all use the same range; DEFAULT_DAY_RANGE (equal to the CIS seed and to
 // backend/config.py) is the fallback when the settings cannot be read.

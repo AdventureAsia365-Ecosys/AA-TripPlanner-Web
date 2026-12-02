@@ -320,7 +320,7 @@ AGENCY_PRICES_STALE_HOURS = 6
 # empty). The fallbacks when the settings cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
 SEARCH_MIN_SIMILARITY = 0.35
 SEARCH_MIN_SIMILARITY_VI = 0.30
-# AA-1223 (CIS 518): the trip length, in days, a traveller can ask the planner for (home search, route finder, /plan
+# AA-1223 (CIS 516): the trip length, in days, a traveller can ask the planner for (home search, route finder, /plan
 # links). The fallbacks when the settings cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
 PLANNER_DAYS_MIN = 2
 PLANNER_DAYS_MAX = 30

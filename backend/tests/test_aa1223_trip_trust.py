@@ -1,5 +1,5 @@
 """AA-1223 (S300 audits N11 / P0-13, offline): Dev test data never reaches a traveller's trip, the planner's
-trip-length range is the CIS 518 settings, and every itinerary stop carries its place's own country (the trip panel's
+trip-length range is the CIS 516 settings, and every itinerary stop carries its place's own country (the trip panel's
 "Getting there" gateway). Invented places and offers only; no network, no database."""
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from backend.shared import settings, synthetic
 
 from backend.tests.test_aa1152_day_addons import ITINERARY, ISLE, ROWS, SV2, _addon, _Conn
 
-CIS_RULE = r"'\msynthetic\M|(^|\n)\s*e2e\M'"   # AA-CIS-App api/migrations/518_*.sql
+CIS_RULE = r"'\msynthetic\M|(^|\n)\s*e2e\M'"   # AA-CIS-App api/migrations/516_*.sql
 
 
 @pytest.mark.parametrize("name", ["SYNTHETIC S289 Cu Chi tunnels half day", "E2E fixture offer", "  e2e lower",
@@ -30,7 +30,7 @@ def test_a_real_name_is_not(name):
     assert not synthetic.is_synthetic(name)
 
 
-def test_the_rule_is_the_cis_518_rule():
+def test_the_rule_is_the_cis_516_rule():
     doc = (pathlib.Path(synthetic.__file__)).read_text(encoding="utf-8")
     assert CIS_RULE.replace("\\", "\\\\") in doc
 

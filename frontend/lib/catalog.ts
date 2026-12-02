@@ -84,7 +84,7 @@ export function getTenantTour(path: string): Promise<Result<TenantTourDetail>> {
   return browseGet<TenantTourDetail>(path);
 }
 
-// AA-1223: the planner's trip-length range (CIS settings tripplanner.planner.days_min / days_max, CIS 518), cached like
+// AA-1223: the planner's trip-length range (CIS settings tripplanner.planner.days_min / days_max, CIS 516), cached like
 // the catalog reads (a settings change shows within CATALOG_REVALIDATE_S). Never fails: the default range otherwise.
 export async function getDayRange(): Promise<DayRange> {
   const res = await browseGet<unknown>(`/browse/planner-settings`);
