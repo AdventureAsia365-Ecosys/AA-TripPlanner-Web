@@ -121,12 +121,8 @@ async def route(
             return _resp(400, {"error": str(e)}, _NO_STORE_HEADERS)
         return _resp(200, data, _CACHE_HEADERS)
 
-    if _ROUTES_RE.match(path):
-        return await _routes_answer(query, pool)
-
-    if _PLANNER_SETTINGS_RE.match(path):
-        lo, hi = days_range()
-        return _resp(200, {"days_min": lo, "days_max": hi}, _SETTINGS_HEADERS)
+    if _ROUTES_RE.match(path) or _PLANNER_SETTINGS_RE.match(path):
+        return await _routes_answer(path, query, pool)
 
     # --- AA-812: catalog reads (CIS catalog views only) ---------------------------------------
     if _CAT_TOURS_RE.match(path):
@@ -316,11 +312,14 @@ def days_range() -> tuple[int, int]:
     return (int(settings.get(settings.PLANNER_DAYS_MIN)), int(settings.get(settings.PLANNER_DAYS_MAX)))
 
 
-async def _routes_answer(query: dict, pool: Any) -> dict:
+async def _routes_answer(path: str, query: dict, pool: Any) -> dict:
     """GET /browse/routes?country=&days=[&tenant=]: AA-674 whole-route proposals (AA-1130: an agency's own tours).
-    AA-1223: ``days`` must lie in the planner's range (settings), the same range the pages offer."""
-    country, days_raw = _one(query, "country"), _one(query, "days")
+    AA-1223: ``days`` must lie in the planner's range (settings), the same range the pages offer; GET
+    /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages."""
     lo, hi = days_range()
+    if _PLANNER_SETTINGS_RE.match(path):
+        return _resp(200, {"days_min": lo, "days_max": hi}, _SETTINGS_HEADERS)
+    country, days_raw = _one(query, "country"), _one(query, "days")
     if not country or not days_raw.isdigit() or not lo <= int(days_raw) <= hi:
         return _resp(400, {"error": f"country and days ({lo}-{hi}) required"}, _NO_STORE_HEADERS)
     refused, scope = await _tenant_scope(query, pool)

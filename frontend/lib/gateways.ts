@@ -10,7 +10,7 @@
 //     "Getting there" (never a gateway abroad);
 //   * a stop without a country (an older Lambda's answer) keeps the old nearest-airport guess.
 
-import { haversineKm } from "./lines.ts";
+import { haversineKm, type TripPlan } from "./lines.ts";
 import { COUNTRY_GATEWAY, COUNTRY_ISO, type Gateway } from "./types.ts";
 
 export interface GatewayStop {
@@ -84,4 +84,16 @@ export function countriesVisited(stops: GatewayStop[]): Set<string> {
     if (guess) out.add(guess.country);
   }
   return out;
+}
+
+// The gateway stop of a drawn plan's stop i (the map): its point, and its itinerary entry's country.
+export function planStop(
+  plan: TripPlan,
+  itinerary: { component_id: string; country?: string | null; country_iso2?: string | null }[],
+  i: number,
+): GatewayStop | undefined {
+  const p = plan.stops[i];
+  if (!p) return undefined;
+  const d = itinerary.find((x) => x.component_id === p.componentId);
+  return { lng: p.coord[0], lat: p.coord[1], country: d?.country, country_iso2: d?.country_iso2 };
 }

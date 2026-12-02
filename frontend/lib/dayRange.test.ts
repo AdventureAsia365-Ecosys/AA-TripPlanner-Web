@@ -61,5 +61,5 @@ test("no page keeps its own 2-30 constant: the planner, the home search and the 
   }
   // the planner's days field keeps the raw text while typing (B2-1)
   const planner = read("../components/RoutePlanner.tsx");
-  assert.match(planner, /onChange=\{\(e\) => setDaysRaw\(e\.target\.value\)\}/);
+  assert.match(planner, /onChange=\{\(e\) => daysField\.setRaw\(e\.target\.value\)\}/);
 });
