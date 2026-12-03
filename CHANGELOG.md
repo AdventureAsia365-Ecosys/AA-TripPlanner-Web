@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.20.0...v0.21.0) (2026-12-03)
+
+
+### Features
+
+* change guard notes-present blocks, kit core copies exempt ([#330](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/330)) ([5db120b](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/5db120b18094faaef7ac3655ba9711d50e13973e))
+
 ## [0.20.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.19.0...v0.20.0) (2026-12-02)
 
 
