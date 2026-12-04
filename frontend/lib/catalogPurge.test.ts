@@ -7,7 +7,10 @@ import {
   CATALOG_CACHE_TAG,
   MAX_BODY_BYTES,
   PURGE_PATHS,
+  TENANT_PURGE_PATHS,
   browseCacheHeaders,
+  purgePlan,
+  tenantCacheTag,
   handlePurge,
   parseNotice,
   verifySignature,
@@ -75,6 +78,7 @@ test("the notice body is checked field by field", () => {
   assert.deepEqual(ok, {
     ok: true,
     events: [{ event_id: 42, source_id: "3f0c2a8e-0000-4000-8000-000000000001", event: "retired" }],
+    tenants: [],
   });
   const ev = (e: Record<string, unknown>) => JSON.stringify({ contract: "catalog.tour.lifecycle.v1", events: [e] });
   assert.deepEqual(parseNotice("{"), { ok: false, error: "invalid_json" });
@@ -154,6 +158,85 @@ test("a failed purge answers 502 so CIS retries", async () => {
   assert.equal(b.status, 502);
   assert.equal(b.body.step, "next");
   assert.deepEqual(next.calls.paths, []);
+});
+
+// AA-1372 (contract minor 1.1): an agency's served tour text changed (approve / reject / edit in the Content studio, or
+// its approval setting): CIS sends `tenant_text[]` and TripPlanner drops that agency's tag only.
+const TENANT_A = "0b6c1f7e-1a2b-4c3d-8e9f-0123456789ab";
+const TENANT_B = "5d4e3f2a-9b8c-4d7e-a6f5-fedcba987654";
+const tenantBody = (items: unknown[], extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ contract: "catalog.tour.lifecycle.v1", tenant_text: items, ...extra });
+
+test("a tenant_text notice is checked field by field", () => {
+  assert.deepEqual(parseNotice(tenantBody([{ tenant_id: TENANT_A, reason: "approval_setting" }])), {
+    ok: true,
+    events: [],
+    tenants: [{ tenant_id: TENANT_A, reason: "approval_setting" }],
+  });
+  for (const reason of ["version_approved", "version_rejected", "version_edited", "approval_setting"]) {
+    assert.equal(parseNotice(tenantBody([{ tenant_id: TENANT_A, reason }])).ok, true);
+  }
+  // null = the platform value: every agency.
+  assert.equal(parseNotice(tenantBody([{ tenant_id: null, reason: "approval_setting" }])).ok, true);
+  assert.deepEqual(parseNotice(tenantBody([])), { ok: false, error: "invalid_tenant_text" });
+  assert.deepEqual(parseNotice(tenantBody([{ tenant_id: "atlas", reason: "approval_setting" }])), {
+    ok: false,
+    error: "invalid_tenant_id",
+  });
+  assert.deepEqual(parseNotice(tenantBody([{ tenant_id: TENANT_A.toUpperCase(), reason: "approval_setting" }])), {
+    ok: false,
+    error: "invalid_tenant_id",
+  });
+  assert.deepEqual(parseNotice(tenantBody([{ tenant_id: TENANT_A, reason: "published" }])), {
+    ok: false,
+    error: "invalid_reason",
+  });
+  assert.deepEqual(parseNotice(tenantBody(["x"])), { ok: false, error: "invalid_tenant_text" });
+  // Neither list = still the lifecycle error a 1.0 consumer gave.
+  assert.deepEqual(parseNotice(JSON.stringify({ contract: "catalog.tour.lifecycle.v1" })), {
+    ok: false,
+    error: "invalid_events",
+  });
+  // Both lists in one notice.
+  const both = parseNotice(
+    tenantBody([{ tenant_id: TENANT_A, reason: "version_rejected" }], {
+      events: [{ event_id: 7, source_id: "s", event: "paused" }],
+    }),
+  );
+  assert.ok(both.ok && both.events.length === 1 && both.tenants.length === 1);
+});
+
+test("a tenant_text notice drops that agency's tag and the agency tour route, logs no tenant id", async () => {
+  const body = tenantBody([
+    { tenant_id: TENANT_A, reason: "version_rejected" },
+    { tenant_id: TENANT_A, reason: "version_approved" },
+    { tenant_id: TENANT_B, reason: "approval_setting" },
+  ]);
+  const { deps, calls } = recorder();
+  const answer = await handlePurge(sign(VECTOR_SECRET, body, VECTOR_TS), body, deps);
+  assert.equal(answer.status, 200);
+  assert.deepEqual(calls.tags, [tenantCacheTag(TENANT_A), tenantCacheTag(TENANT_B)]);
+  assert.ok(!calls.tags.includes(CATALOG_CACHE_TAG), "an agency's change keeps AA's own pages cached");
+  assert.deepEqual(calls.paths, TENANT_PURGE_PATHS.map(([p, t]) => [p, t]));
+  assert.equal(answer.body.events, 0);
+  assert.equal(answer.body.tenants, 3);
+  assert.deepEqual(answer.body.purged, {
+    tags: [tenantCacheTag(TENANT_A), tenantCacheTag(TENANT_B)],
+    paths: ["/[tenant]/tours/[tour]"],
+  });
+  const line = JSON.parse(calls.logs[0]);
+  assert.equal(line.result, "ok");
+  assert.deepEqual(line.reasons, ["version_rejected", "version_approved", "approval_setting"]);
+  assert.ok(!calls.logs[0].includes(TENANT_A) && !calls.logs[0].includes(TENANT_B));
+});
+
+test("a platform approval change (tenant_id null) drops the catalog tag every agency read carries", () => {
+  assert.deepEqual(purgePlan(false, [{ tenant_id: null, reason: "approval_setting" }]).tags, [CATALOG_CACHE_TAG]);
+  const mixed = purgePlan(true, [{ tenant_id: TENANT_A, reason: "version_edited" }]);
+  assert.deepEqual(mixed.tags, [CATALOG_CACHE_TAG, tenantCacheTag(TENANT_A)]);
+  assert.deepEqual(mixed.paths.map(([p]) => p), [...PURGE_PATHS.map(([p]) => p), "/[tenant]/tours/[tour]"]);
+  // A lifecycle notice alone is unchanged (AA-987).
+  assert.deepEqual(purgePlan(true, []), { tags: [CATALOG_CACHE_TAG], paths: [...PURGE_PATHS] });
 });
 
 test("a cacheable browse answer: the browser keeps it at most a minute; no Vercel CDN header (AA-1038)", () => {

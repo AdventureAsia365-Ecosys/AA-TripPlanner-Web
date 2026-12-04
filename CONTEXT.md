@@ -348,6 +348,17 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   `/api/*` answer (the Vercel CDN tag purge left with the Vercel project, AA-1038). A cacheable `/api/browse` answer
   is kept by the browser for 60 s at most. Idempotent (a replay purges again); 401 bad / stale signature, 400 bad body, 503 secret unset, 502 purge
   failed (CIS retries). One `{"evt":"catalog_purge",…}` log line per call (event ids and kinds, no source ids).
+- **Agency tour text follows an approval change (AA-1372, contract minor 1.1).** An agency's tour page
+  `/{slug}/tours/{tour}` reads `catalog.v_tenant_tour_v1` through `getTenantTour` (`lib/catalog.ts`), tagged
+  `tp-catalog` AND `tp-tenant:<tenant id>`. When the agency approves, rejects or edits a version in the Content studio,
+  or an administrator changes `cis.content.t2_requires_agency_approval` for it, CIS sends the same signed notice with
+  `tenant_text[]` (`{tenant_id, reason}`; `tenant_id` null = the platform value) instead of `events[]`; the route drops
+  `tp-tenant:<id>` (null: `tp-catalog`) and the `/[tenant]/tours/[tour]` route, never AA's own pages for one agency.
+  Bound when every notice is lost: the page is rendered per request, and Next serves a stale cached 200 while it
+  refreshes in the background but never stores a 404, so a tour that LEFT the agency's view used to stay served for as
+  long as the entry lived (78+ minutes on Dev, S304). `getTenantTour` therefore never uses a cached answer whose `date`
+  is older than `CATALOG_REVALIDATE_S` (`answerAgeS`): it reads it again uncached, so the worst case is 30 minutes and
+  the usual case is the purge (seconds). AA's own pages are ISR (a regeneration waits for fresh data), unchanged.
 - **Tours AA no longer serves (AA-986 L6, root ADR 0015 decision 5 / Q5).** Lists, countries, the sitemap and every
   planner read already hide them (they read `catalog.v_tour` / `v_tour_component`, live tours only). A tour page of a
   **retired** key answers **410 Gone** (a plain noindex page): Next has no "gone" for a page, so `frontend/proxy.ts`
