@@ -21,7 +21,7 @@ import { NATIVE_DIALOG_RULES, kitConfig } from "./ui/core/eslint-kit.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
-  globalIgnores([".next/**", ".vercel/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", ".vercel/**", "out/**", "build/**", "next-env.d.ts", "**/*.d.mts"]),
   kitConfig({
     preset: "tailwind",
     files: ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "ui/**/*.{ts,tsx}"],
