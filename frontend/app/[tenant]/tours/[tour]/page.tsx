@@ -30,7 +30,7 @@ async function load(tenant: string, tour: string) {
   const site = await resolveTenant(tenant);
   const path = site ? tenantTourPath(site.slug, tour.toLowerCase()) : null;
   if (!site || !path) return null;
-  const res = await getTenantTour(path);
+  const res = await getTenantTour(path, site.tenant_id);
   if (!res.ok) {
     if (res.status === 404) return null;
     throw new Error(`tenant tour unavailable (${res.status})`);

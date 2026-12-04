@@ -42,7 +42,6 @@
   "frontend/components/site/TourDetailView.tsx::Gallery": 11,
   "frontend/components/site/TourDetailView.tsx::Gallery.map()": 12,
   "frontend/components/site/TourDetailView.tsx::TourPage": 40,
-  "frontend/lib/catalogPurge.ts::parseNotice": 18,
   "frontend/lib/catalogPurge.ts::verifySignature": 14,
   "frontend/lib/leadForm.ts::leadResultMessage": 12,
   "frontend/lib/lines.ts::planTrip": 13,

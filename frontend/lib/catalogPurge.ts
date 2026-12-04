@@ -15,6 +15,12 @@
 //      tripplanner_web_edge.tf: CachingDisabled except the immutable chunks and the versioned photos). The Vercel
 //      CDN tag purge left with the Vercel project (AA-1038).
 //
+// AA-1372 (contract minor 1.1): a notice may instead (or also) carry `tenant_text[]`, one entry per agency whose served
+// tour text changed without a lifecycle event: the agency approved, rejected or edited a version in the Content studio,
+// or an administrator changed `cis.content.t2_requires_agency_approval` for it (`tenant_id` null = the platform value,
+// every agency). Each agency's tour reads carry the tag `tp-tenant:<tenant id>` (lib/catalog.ts getTenantTour), so the
+// purge drops exactly that agency's cached tour text; a null tenant drops the whole catalog tag.
+//
 // Idempotent: every step drops a cache, so a replay or a CIS retry gives the same state; nothing is recorded here.
 // A purge that fails answers 502 and CIS retries; if every retry fails, the time-based TTLs still bound the lag
 // (30 min) as before AA-987. The tour page's 410 comes from proxy.ts (lib/goneTours.ts), whose per-instance list is
@@ -31,6 +37,14 @@ export const MAX_BODY_BYTES = 64 * 1024;
 export const MAX_EVENTS = 100;
 export const CONTRACT = "catalog.tour.lifecycle.v1";
 export const LIFECYCLE_EVENTS = new Set(["retired", "paused", "restored", "superseded"]);
+// AA-1372: why an agency's served tour text changed (CIS tripplanner_purge_job TENANT_TEXT_REASONS).
+export const TENANT_TEXT_REASONS = new Set(["version_approved", "version_rejected", "version_edited", "approval_setting"]);
+const TENANT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** AA-1372: the cache tag of one agency's tour text reads (lib/catalog.ts getTenantTour). */
+export function tenantCacheTag(tenantId: string): string {
+  return `tp-tenant:${tenantId}`;
+}
 
 // Route patterns (revalidatePath with type "page" revalidates every page of the dynamic route).
 export const PURGE_PATHS: ReadonlyArray<readonly [string, "page" | "layout" | undefined]> = [
@@ -38,6 +52,11 @@ export const PURGE_PATHS: ReadonlyArray<readonly [string, "page" | "layout" | un
   ["/destinations", undefined], // AA-995: the destinations index (tour counts per country)
   ["/tours/[slug]", "page"],
   ["/destinations/[country]", "page"],
+];
+// AA-1372: the agency tour page, for a tenant_text notice (rendered per request today, so the tag does the work; the
+// path drop also covers a page Next would ever keep).
+export const TENANT_PURGE_PATHS: ReadonlyArray<readonly [string, "page" | "layout" | undefined]> = [
+  ["/[tenant]/tours/[tour]", "page"],
 ];
 
 export type SignatureCheck = { ok: true } | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };
@@ -75,9 +94,50 @@ export interface LifecycleEvent {
   event: string;
 }
 
-export type ParsedNotice = { ok: true; events: LifecycleEvent[] } | { ok: false; error: string };
+export interface TenantTextChange {
+  /** null = the platform value changed: every agency. */
+  tenant_id: string | null;
+  reason: string;
+}
 
-/** The fields this route needs from the notice; anything else in the body is ignored (additive contract). */
+export type ParsedNotice =
+  | { ok: true; events: LifecycleEvent[]; tenants: TenantTextChange[] }
+  | { ok: false; error: string };
+
+type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** A non-empty list of at most MAX_EVENTS items, each parsed by `item` (the first refusal wins). */
+function parseList<T>(raw: unknown, listError: string, item: (x: Record<string, unknown>) => Parsed<T>): Parsed<T[]> {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_EVENTS) return { ok: false, error: listError };
+  const out: T[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") return { ok: false, error: listError };
+    const one = item(x as Record<string, unknown>);
+    if (!one.ok) return one;
+    out.push(one.value);
+  }
+  return { ok: true, value: out };
+}
+
+function parseEvent({ event_id, source_id, event }: Record<string, unknown>): Parsed<LifecycleEvent> {
+  if (!Number.isSafeInteger(event_id) || (event_id as number) <= 0) return { ok: false, error: "invalid_event_id" };
+  if (typeof source_id !== "string" || source_id.length === 0 || source_id.length > 64) {
+    return { ok: false, error: "invalid_source_id" };
+  }
+  if (typeof event !== "string" || !LIFECYCLE_EVENTS.has(event)) return { ok: false, error: "invalid_event" };
+  return { ok: true, value: { event_id: event_id as number, source_id, event } };
+}
+
+function parseTenantChange({ tenant_id, reason }: Record<string, unknown>): Parsed<TenantTextChange> {
+  if (tenant_id !== null && (typeof tenant_id !== "string" || !TENANT_ID_RE.test(tenant_id))) {
+    return { ok: false, error: "invalid_tenant_id" };
+  }
+  if (typeof reason !== "string" || !TENANT_TEXT_REASONS.has(reason)) return { ok: false, error: "invalid_reason" };
+  return { ok: true, value: { tenant_id, reason } };
+}
+
+/** The fields this route needs from the notice; anything else in the body is ignored (additive contract). A notice
+ * carries `events[]` (lifecycle), `tenant_text[]` (AA-1372, minor 1.1) or both; at least one of them. */
 export function parseNotice(body: string): ParsedNotice {
   let data: unknown;
   try {
@@ -86,23 +146,16 @@ export function parseNotice(body: string): ParsedNotice {
     return { ok: false, error: "invalid_json" };
   }
   if (!data || typeof data !== "object") return { ok: false, error: "invalid_body" };
-  const { contract, events } = data as { contract?: unknown; events?: unknown };
+  const { contract, events, tenant_text } = data as { contract?: unknown; events?: unknown; tenant_text?: unknown };
   if (contract !== CONTRACT) return { ok: false, error: "unknown_contract" };
-  if (!Array.isArray(events) || events.length === 0 || events.length > MAX_EVENTS) {
-    return { ok: false, error: "invalid_events" };
-  }
-  const out: LifecycleEvent[] = [];
-  for (const e of events) {
-    if (!e || typeof e !== "object") return { ok: false, error: "invalid_events" };
-    const { event_id, source_id, event } = e as Record<string, unknown>;
-    if (!Number.isSafeInteger(event_id) || (event_id as number) <= 0) return { ok: false, error: "invalid_event_id" };
-    if (typeof source_id !== "string" || source_id.length === 0 || source_id.length > 64) {
-      return { ok: false, error: "invalid_source_id" };
-    }
-    if (typeof event !== "string" || !LIFECYCLE_EVENTS.has(event)) return { ok: false, error: "invalid_event" };
-    out.push({ event_id: event_id as number, source_id, event });
-  }
-  return { ok: true, events: out };
+  const tenants: Parsed<TenantTextChange[]> =
+    tenant_text === undefined ? { ok: true, value: [] } : parseList(tenant_text, "invalid_tenant_text", parseTenantChange);
+  if (!tenants.ok) return tenants;
+  // A tenant_text-only notice has no events; otherwise events[] is checked as in 1.0 (also when both are absent).
+  const lifecycle: Parsed<LifecycleEvent[]> =
+    events === undefined && tenants.value.length > 0 ? { ok: true, value: [] } : parseList(events, "invalid_events", parseEvent);
+  if (!lifecycle.ok) return lifecycle;
+  return { ok: true, events: lifecycle.value, tenants: tenants.value };
 }
 
 export interface PurgeDeps {
@@ -147,22 +200,48 @@ export async function handlePurge(
     log({ result: "invalid", error: notice.error });
     return { status: 400, body: { error: notice.error } };
   }
-  const events = notice.events;
+  const { events, tenants } = notice;
   const summary = {
     events: events.length,
     event_ids: events.map((e) => e.event_id),
     kinds: [...new Set(events.map((e) => e.event))],
+    // AA-1372: counts and reasons only (no tenant id in the log, as no source id).
+    ...(tenants.length ? { tenants: tenants.length, reasons: [...new Set(tenants.map((t) => t.reason))] } : {}),
   };
+  const { tags, paths } = purgePlan(events.length > 0, tenants);
   try {
-    deps.revalidateTag(CATALOG_CACHE_TAG);
-    for (const [path, type] of PURGE_PATHS) deps.revalidatePath(path, type);
+    for (const tag of tags) deps.revalidateTag(tag);
+    for (const [path, type] of paths) deps.revalidatePath(path, type);
   } catch (e) {
     log({ result: "error", step: "next", error: errName(e), ...summary, ms: Date.now() - started });
     return { status: 502, body: { error: "purge_failed", step: "next" } };
   }
-  const purged = { tags: [CATALOG_CACHE_TAG], paths: PURGE_PATHS.map(([p]) => p) };
+  const purged = { tags, paths: paths.map(([p]) => p) };
   log({ result: "ok", ...summary, ms: Date.now() - started });
   return { status: 200, body: { ok: true, ...summary, purged } };
+}
+
+/** What one notice drops: a lifecycle event drops the catalog tag and the AA page routes (AA-987); an agency's text
+ * change drops that agency's tag (a platform change, tenant_id null: the catalog tag, which every agency read carries)
+ * and the agency tour route (AA-1372). Each tag and path once. */
+export function purgePlan(
+  lifecycle: boolean,
+  tenants: ReadonlyArray<TenantTextChange>,
+): { tags: string[]; paths: (readonly [string, "page" | "layout" | undefined])[] } {
+  const tags: string[] = [];
+  const paths: (readonly [string, "page" | "layout" | undefined])[] = [];
+  const add = (tag: string) => {
+    if (!tags.includes(tag)) tags.push(tag);
+  };
+  if (lifecycle) {
+    add(CATALOG_CACHE_TAG);
+    paths.push(...PURGE_PATHS);
+  }
+  if (tenants.length) {
+    for (const t of tenants) add(t.tenant_id === null ? CATALOG_CACHE_TAG : tenantCacheTag(t.tenant_id));
+    paths.push(...TENANT_PURGE_PATHS);
+  }
+  return { tags, paths };
 }
 
 function errName(e: unknown): string {
