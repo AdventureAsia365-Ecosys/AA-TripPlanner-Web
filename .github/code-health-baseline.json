@@ -26,7 +26,6 @@
   "frontend/app/api/browse/route.ts::GET": 36,
   "frontend/app/api/trip/route.ts::POST": 22,
   "frontend/app/destinations/[country]/page.tsx::DestinationRoute": 21,
-  "frontend/app/page.tsx::HomePage": 11,
   "frontend/app/plan/PlannerApp.tsx::Layout": 13,
   "frontend/components/DestinationPopup.tsx::DestinationPopup": 29,
   "frontend/components/FilterChips.tsx::FilterChips": 24,

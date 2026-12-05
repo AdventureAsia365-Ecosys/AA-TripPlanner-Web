@@ -11,8 +11,12 @@ What runs here (each step on its own; a failure is logged by name and left to th
 - ``observability``: JSON logging, the Sentry DSN read and the SDK start (it also imports boto3 once);
 - ``edge``: the edge shared secret (``auth.expected_key``), cached per container as before; a failed read is
   forgotten so the first request reads again instead of waiting out the retry pause;
-- ``database``: the DSN secret (``db.prefetch_dsn``). The connection itself is NOT opened here: an instance that
-  Lambda initialises ahead of traffic may never serve a request, and an idle backend costs memory on the shared RDS.
+- ``database``: the DSN secret (``db.prefetch_dsn``);
+- ``connection`` (only when the caller passes ``warm``, the browse Lambda since the AA-1267 follow-up): the pool's one
+  connection and the caller's warm-up statements (``db.open_at_init``), bounded by ``config.DB_INIT_TIMEOUT_S``. A cold
+  request then starts on an open connection with warm statements. The cost: an instance Lambda initialises ahead of
+  traffic holds an idle backend on the shared RDS; the reserved concurrency (15) caps that, the same connection
+  budget a warm container already holds (AA-824). Without ``warm`` (assembly, jobs) no connection is opened here.
 
 Nothing happens outside Lambda (``AWS_LAMBDA_FUNCTION_NAME`` unset): local runs and the unit tests import the handler
 without any AWS call. No value is ever logged: one ``prewarm_done`` line with the time taken and ``outcome`` =
@@ -23,14 +27,17 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Callable, Iterable, Optional
+from typing import Any, Awaitable, Callable, Iterable, Optional
 
 from backend.shared import observability
 
 Step = tuple[str, Callable[[], object]]
 
 
-def _default_steps(service: str) -> list[Step]:
+Warm = Callable[[Any], Awaitable[Any]]
+
+
+def _default_steps(service: str, warm: Optional[Warm] = None) -> list[Step]:
     from backend.shared import auth, db
 
     def edge_key() -> None:
@@ -40,20 +47,24 @@ def _default_steps(service: str) -> list[Step]:
             auth.reset_cache()  # the first request reads it again, without the retry pause
             raise
 
-    return [
+    steps: list[Step] = [
         ("observability", lambda: observability.setup(service)),
         ("edge", edge_key),
         ("database", db.prefetch_dsn),
     ]
+    if warm is not None:
+        steps.append(("connection", lambda: db.open_at_init(warm)))
+    return steps
 
 
-def prewarm(service: str, steps: Optional[Iterable[Step]] = None) -> dict[str, str]:
-    """Run the set-up steps when on Lambda; ``{step: "ok" | "failed:<ErrorClass>"}`` (empty off Lambda). Never raises."""
+def prewarm(service: str, steps: Optional[Iterable[Step]] = None, *, warm: Optional[Warm] = None) -> dict[str, str]:
+    """Run the set-up steps when on Lambda; ``{step: "ok" | "failed:<ErrorClass>"}`` (empty off Lambda). Never raises.
+    ``warm(pool)``: also open the pool connection and run these warm-up statements (the ``connection`` step)."""
     if not os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
         return {}
     started = time.perf_counter()
     outcome: dict[str, str] = {}
-    for name, step in (steps if steps is not None else _default_steps(service)):
+    for name, step in (steps if steps is not None else _default_steps(service, warm)):
         try:
             step()
             outcome[name] = "ok"

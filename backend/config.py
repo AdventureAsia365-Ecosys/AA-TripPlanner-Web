@@ -23,6 +23,12 @@ def _get(name: str, default: str | None = None, required: bool = False) -> str |
 # Full DSN, e.g. postgresql://user:pass@host:5432/dbname
 DATABASE_URL = _get("TRIPPLANNER_DATABASE_URL")
 
+# AA-1267: the longest the browse Lambda's init phase waits for its one pool connection and the warm-up statements
+# (backend/shared/db.py open_at_init). Lambda allows 10 s for init and the steps before this take ~1.3 s; a healthy
+# connect + warm-up takes well under 1 s. Not an admin setting: the settings snapshot is read through this very
+# connection, so it cannot bound it, and no env var (the value is not tuned per environment).
+DB_INIT_TIMEOUT_S = 2.0  # technical-constant: init-phase bound under Lambda's 10 s init limit
+
 # Schemas this service touches. tripplanner is owned (user state written here). In shared it writes llm_call_log
 # only (the gateway config is read through the catalog contract view since AA-1027 E5). CIS content is read only through the catalog views
 # (ADR 0001); since AA-712 X4 nothing else of CIS (gold_aa_internal, acp_contract, shared.destinations)
