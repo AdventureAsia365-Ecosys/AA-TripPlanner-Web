@@ -50,6 +50,7 @@ from backend.browse import shapes as shapes_mod
 from backend.browse import stops as stops_mod
 from backend.browse import tenant_site as tenant_site_mod
 from backend.browse import tenant_tours as tenant_tours_mod
+from backend.browse import warm as warm_mod
 from backend.browse.filters import BrowseFilters
 from backend.browse.tiles import TileError
 from backend.shared import observability, prewarm, ratelimit, settings, tenant, tenant_assertion
@@ -389,10 +390,8 @@ def route_name(method: str, path: str) -> str:
 
 
 def _handle(event, context):  # pragma: no cover - thin AWS adapter
-    import asyncio
-
     from backend.shared import auth
-    from backend.shared.db import get_pool
+    from backend.shared.db import event_loop, get_pool
 
     denied = auth.check_event(event)
     if denied is not None:
@@ -416,7 +415,8 @@ def _handle(event, context):  # pragma: no cover - thin AWS adapter
         with tenant.using(picked["tenant_id"], source=tenant.SOURCE_ASSERTION):
             return await route(method, path, query, pool=pool, client=client)
 
-    return asyncio.get_event_loop().run_until_complete(_run())
+    # AA-1267: the container's one loop, the one the init phase opened the pool on (db.open_at_init).
+    return event_loop().run_until_complete(_run())
 
 
 def search_tenant(headers: dict[str, str]) -> dict:
@@ -434,6 +434,7 @@ def search_tenant(headers: dict[str, str]) -> dict:
 # AA-871: request id (BFF header > API Gateway requestId), one JSON request_completed line, Sentry when SENTRY_DSN set.
 handler = observability.instrument(_handle, "browse", route_name)
 
-# AA-1267: logging, Sentry and the secret reads in the init phase (full CPU), not in the first request. A no-op off
-# Lambda; never raises (a failed step is left to the request path, as before).
-prewarm.prewarm("browse")
+# AA-1267: logging, Sentry, the secret reads, the pool's one connection and the warm-up statements (browse/warm.py) in
+# the init phase (full CPU), not in the first request. A no-op off Lambda; never raises (a failed step is left to the
+# request path, as before); the connection step is bounded by config.DB_INIT_TIMEOUT_S.
+prewarm.prewarm("browse", warm=warm_mod.warm)

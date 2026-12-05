@@ -61,6 +61,7 @@ const STEPS = [
   },
 ];
 
+const FEATURED_TOUR_LIMIT = 9;
 const RIBBON_TOUR_LIMIT = 40;
 
 // Ribbon content: featured tour covers, then country covers; uniqueRibbonItems dedupes by photo.
@@ -85,16 +86,18 @@ export default async function HomePage() {
   // The ECS image has no catalog at build: render on request there (lib/renderMode.ts).
   if (rendersOnRequest()) await connection();
   // The ribbon reads a longer featured list than the row (S253): the catalogue reuses a few covers on many tours, so 9
-  // tours plus the country covers gave 7 unique photos, under the 8 the ribbon needs to move. Both reads are ISR-cached.
-  const [countriesRes, toursRes, ribbonRes, dayRange] = await Promise.all([
+  // tours plus the country covers gave 7 unique photos, under the 8 the ribbon needs to move. AA-1267: one read serves
+  // both, the row is its first FEATURED_TOUR_LIMIT tours (the same sort from offset 0, so the same 9 tours). Each
+  // parallel read here is a browse Lambda call when the cache refreshes, and every extra parallel call can land on a
+  // cold instance. The reads are ISR-cached.
+  const [countriesRes, ribbonRes, dayRange] = await Promise.all([
     getCountries(),
-    getTours({ sort: "featured", limit: 9 }),
     getTours({ sort: "featured", limit: RIBBON_TOUR_LIMIT }),
     getDayRange(),   // AA-1223: the "How long" field's range (planner settings)
   ]);
   const countries = countriesRes.ok ? countriesRes.data.countries : [];
-  const tours = toursRes.ok ? toursRes.data.tours : [];
-  const ribbonTours = ribbonRes.ok ? ribbonRes.data.tours : tours;
+  const ribbonTours = ribbonRes.ok ? ribbonRes.data.tours : [];
+  const tours = ribbonTours.slice(0, FEATURED_TOUR_LIMIT);
   const tourPhoto = firstUseOfCover(tours, (t) => t.cover_url_small ?? t.cover_url);
   const { items: grid, shown: gridPhoto } = gridWithPhotos(countries, (c) => c.cover_url_small ?? c.cover_url);
   const tourTotal = countries.reduce((n, c) => n + c.tour_count, 0);
@@ -175,7 +178,7 @@ export default async function HomePage() {
         {/* 5 · Featured tours (white) */}
         <section id="tours" aria-labelledby="tours-title" className="scroll-mt-header bg-k-card py-section">
           <div className="mx-auto max-w-page px-gutter">
-            {!toursRes.ok ? (
+            {!ribbonRes.ok ? (
               <>
                 <SectionTitle id="tours-title" title="Trips to start from" />
                 <div className="mt-8">

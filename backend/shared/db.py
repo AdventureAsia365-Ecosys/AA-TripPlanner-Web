@@ -8,16 +8,22 @@ tripplanner place tables were dropped in AA-712 X4).
 """
 from __future__ import annotations
 
+import asyncio
 import os
-from typing import Optional
+from typing import Any, Awaitable, Callable, Optional
 
 import asyncpg
 
 from backend import config
 
 _pool: Optional[asyncpg.Pool] = None
-# AA-1267: the DSN read once per container, at init when backend.shared.prewarm runs (no connection is opened there).
+# AA-1267: the DSN read once per container, at init when backend.shared.prewarm runs.
 _dsn: Optional[str] = None
+# AA-1267: the container's one event loop. The pool is bound to the loop that opened it, so the init phase
+# (open_at_init) and every request of the browse handler run on this loop and share the one connection.
+_loop: Optional[asyncio.AbstractEventLoop] = None
+
+Warm = Callable[[asyncpg.Pool], Awaitable[Any]]
 
 
 def _resolve_dsn() -> str:
@@ -83,6 +89,40 @@ async def get_pool() -> asyncpg.Pool:
             server_settings={"application_name": os.environ.get("AWS_LAMBDA_FUNCTION_NAME", "tripplanner-local")[:63]},
         )
     return _pool
+
+
+def event_loop() -> asyncio.AbstractEventLoop:
+    """The container's event loop, created on first use and kept (AA-1267). A loop of its own, never the thread's
+    default: ``asyncio.get_event_loop()`` outside a running loop is deprecated, and a loop another caller closed (a
+    test, ``asyncio.run``) is never reused here."""
+    global _loop
+    if _loop is None or _loop.is_closed():
+        _loop = asyncio.new_event_loop()
+    return _loop
+
+
+def open_at_init(warm: Optional[Warm] = None, *, timeout_s: Optional[float] = None) -> None:
+    """Open the pool (its one connection) on :func:`event_loop` and run ``warm(pool)``, all within ``timeout_s``
+    (default ``config.DB_INIT_TIMEOUT_S``). AA-1267: called from the browse Lambda's init phase, so a cold request
+    starts with an open connection and warm statements instead of opening them itself.
+
+    The DSN must already be resolved (:func:`prefetch_dsn`); raises RuntimeError at once otherwise.
+    Raises on a failure or ``asyncio.TimeoutError`` (the caller, backend.shared.prewarm, logs the class and goes on).
+    A connect that fails or runs out of time leaves no pool behind: the first request opens it as before. A warm-up
+    that fails or runs out of time keeps the open pool (asyncpg resets or replaces the connection on release). The
+    pool size is unchanged (one connection, AA-824)."""
+    if _dsn is None:
+        # The DSN read is a blocking Secrets Manager call the timeout below could not interrupt: when the init's
+        # ``database`` step did not resolve it, leave the whole connection to the first request.
+        raise RuntimeError("DSN not resolved at init")
+    bound = config.DB_INIT_TIMEOUT_S if timeout_s is None else timeout_s
+
+    async def _open() -> None:
+        pool = await get_pool()
+        if warm is not None:
+            await warm(pool)
+
+    event_loop().run_until_complete(asyncio.wait_for(_open(), bound))
 
 
 async def close_pool() -> None:
