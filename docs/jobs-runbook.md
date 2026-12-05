@@ -3,7 +3,8 @@
 The jobs Lambda `aa-tripplanner-dev-jobs` (AA-861) is the worker of `tripplanner.job` (migration tp-021). An
 EventBridge Scheduler rule wakes it once a day at 19:30 UTC with `{"op": "tick"}`, a second one every 5 minutes with
 `{"op": "erasure_feed"}` (the CIS erasure requests only, AA-1093; see "Tenant erasure" below); an operator invokes it
-directly (IAM, no HTTP route). Its kinds:
+directly (IAM, no HTTP route; the commands below use the operator profile `aa365-sso`, Identity Center, since
+AA-1004 S305, with `aa365-admin` and MFA as the fallback). Its kinds:
 
 - `tp_retention_outbox_redact`: the personal data in `tripplanner.outbox.payload` (customer name, email, phone,
   signed-in identity, custom day notes) is removed 90 days after the row was written (data standards DM-6.6 / DM-7.2).
@@ -12,7 +13,7 @@ directly (IAM, no HTTP route). Its kinds:
   limiter's counters: an HMAC key, a window start and a count, no personal data) that started before UTC midnight
   2 days ago are deleted. Same mode rules: the daily run is a DRY RUN until a manual live run succeeded, then live,
   HELD above 2x the last live run (floor 10,000 rows). No override. First live run:
-  `aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_ai_rate_counter","payload":{"dry_run":true}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json`,
+  `aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_ai_rate_counter","payload":{"dry_run":true}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json`,
   then the same with `"payload":{"dry_run":false,"max_rows":N}` (N = the approved `candidates_total`). Log lines:
   `rate_counter_purge_held`, `rate_counter_purge_failed`.
 
@@ -48,7 +49,7 @@ step 4 without step 3 or step 6 → the next tick fails (`UndefinedTable` or imp
 ## Read the latest jobs
 
 ```bash
-aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"status"}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"status"}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
 ```
 
 Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancelled`) and, for a retention run,
@@ -60,21 +61,21 @@ Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancel
 1. **DRY RUN** (writes nothing):
 
    ```bash
-   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":true}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":true}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
    ```
 
    Before ~01/2027 no Dev row is 90 days old, so this counts 0. To prove the counts now, use an explicit age
    (still a DRY RUN, no gate needed):
 
    ```bash
-   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"trigger":"manual_override","older_than_days":3}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"trigger":"manual_override","older_than_days":3}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
    ```
 
 2. **Approval:** the tech lead reads `candidates_total` / `candidates_with_contact` and approves a `max_rows`.
 3. **Live run** with the approved count (90-day window):
 
    ```bash
-   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":false,"max_rows":N}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+   aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":false,"max_rows":N}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
    ```
 
    `result.remaining_with_contact` must be 0 when `max_rows` covered every candidate.
@@ -151,15 +152,15 @@ tp-031 the erase fails with `UndefinedFunctionError` (nothing is deleted).
 Commands (a tenant by `tenant_id` or `tenant_slug`; every answer is ids, counts and hashes):
 
 ```bash
-aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_tenant_backup","payload":{"tenant_slug":"<slug>"}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
-aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"restore_drill","payload":{"tenant_slug":"<slug>"}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
-aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_tenant_erase","payload":{"tenant_slug":"<slug>","mode":"dry_run"}}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_tenant_backup","payload":{"tenant_slug":"<slug>"}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"restore_drill","payload":{"tenant_slug":"<slug>"}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_tenant_erase","payload":{"tenant_slug":"<slug>","mode":"dry_run"}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
 ```
 
 Read the CIS request feed now (what the 5-minute schedule does; a drill need not wait for it):
 
 ```bash
-aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"erasure_feed"}' --profile aa365-admin --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
+aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"erasure_feed"}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
 ```
 
 The answer: `feed` (`no_feed` before CIS ships the view, `feed_shape_unknown` when it lacks a contract column, else
