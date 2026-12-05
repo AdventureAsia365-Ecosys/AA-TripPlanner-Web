@@ -52,7 +52,7 @@ from backend.browse import tenant_site as tenant_site_mod
 from backend.browse import tenant_tours as tenant_tours_mod
 from backend.browse.filters import BrowseFilters
 from backend.browse.tiles import TileError
-from backend.shared import observability, ratelimit, settings, tenant, tenant_assertion
+from backend.shared import observability, prewarm, ratelimit, settings, tenant, tenant_assertion
 
 _TILE_RE = re.compile(r"^/browse/tiles/([^/]+)$")
 _DEST_RE = re.compile(r"^/browse/destinations/([^/]+)$")
@@ -433,3 +433,7 @@ def search_tenant(headers: dict[str, str]) -> dict:
 
 # AA-871: request id (BFF header > API Gateway requestId), one JSON request_completed line, Sentry when SENTRY_DSN set.
 handler = observability.instrument(_handle, "browse", route_name)
+
+# AA-1267: logging, Sentry and the secret reads in the init phase (full CPU), not in the first request. A no-op off
+# Lambda; never raises (a failed step is left to the request path, as before).
+prewarm.prewarm("browse")
