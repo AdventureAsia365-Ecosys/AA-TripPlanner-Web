@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.22.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.21.0...v0.22.0) (2026-12-05)
+
+
+### Features
+
+* report TripPlanner Web Vitals to the CIS ingest through its own server route ([#343](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/343)) ([6c1c2c9](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/6c1c2c990a3f04616fe2ef82f6841a2b0e185e5f))
+
+
+### Bug Fixes
+
+* agency tour text follows an approval change (tenant purge + 30 min bound) ([#335](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/335)) ([85328b5](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/85328b524f1ad055b924d9377ace0165f39dd647))
+
+
+### Performance Improvements
+
+* browse Lambda opens its pool connection and warms hot statements at init; home page reads tours once ([#341](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/341)) ([867e50f](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/867e50f691ab55954bd42b72e3ca220b7d75dd5f))
+* browse Lambda runs its container set-up in the init phase ([#339](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/339)) ([698fbc2](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/698fbc2517fa0f4ffc559e31199e6248e8e2acea))
+
 ## [0.21.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.20.0...v0.21.0) (2026-12-03)
 
 
