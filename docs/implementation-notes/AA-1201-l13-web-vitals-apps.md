@@ -39,8 +39,8 @@ of this slice.
   route was the unmerged S304 lane l9 branch, written before the Kit Sync, which this PR replaces. `/api/*` is the
   TripPlanner BFF convention.
 - The Dev host `tripplanner.lumiguides.it.com` is a sub-domain of `lumiguides.it.com`, which the default of the CIS
-  setting `cis.web_vitals.allowed_origin_hosts` already allows; no setting change is needed on Dev. A report sent from
-  the Vercel alias host would be refused by CIS (still 204 here).
+  setting `cis.web_vitals.allowed_origin_hosts` already allows; no setting change is needed on Dev. A report from any
+  other host (a preview host, an agency domain not in the list) is refused by CIS and still answered 204 here.
 - CSP: the browser posts same-origin only, so `connect-src 'self'` (next.config.mjs) covers it; nothing new.
 - Test: `frontend/lib/webVitalsRoute.test.ts` (`npm test`).
 - Live check after deploy: browse 5-10 TripPlanner pages, then the CIS page Platform › Web Vitals (or
