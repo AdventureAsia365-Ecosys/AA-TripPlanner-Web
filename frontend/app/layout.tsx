@@ -6,6 +6,8 @@ import "../ui/tokens.css";
 import "./globals.css";
 import { RESTORE_THEME_SCRIPT } from "@/ui/restoreTheme";
 import RestoreThemeOnClientRender from "@/ui/RestoreThemeOnClientRender";
+import { WebVitalsReporter } from "@/ui/core/WebVitalsReporter";
+import { WEB_VITALS_ROUTE } from "@/lib/webVitalsRoute";
 import { siteUrl } from "@/lib/catalog";
 import { isLiveSite, layoutRobots } from "@/lib/siteMode";
 import { AA_SITE_METADATA } from "@/lib/brand";
@@ -62,6 +64,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {/* A page rendered in the browser (a dynamic notFound(), e.g. an unknown /{slug}) never runs the script above. */}
         <RestoreThemeOnClientRender />
         {children}
+        {/* AA-1201: Web Vitals of each page view to the CIS ingest through app/api/web-vitals (CIS admin page
+            Platform › Web Vitals). */}
+        <WebVitalsReporter endpoint={WEB_VITALS_ROUTE} />
       </body>
     </html>
   );
