@@ -4,9 +4,102 @@
       "count": 2
     }
   },
+  "app/page.tsx": {
+    "aa-kit/no-raw-spacing": {
+      "count": 1
+    }
+  },
+  "app/plan/PlannerApp.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
+    }
+  },
+  "components/AiLabel.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 3
+    }
+  },
+  "components/DayAddons.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 5
+    }
+  },
+  "components/DayList.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 8
+    }
+  },
+  "components/DestinationPopup.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 3
+    }
+  },
+  "components/FilterChips.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 5
+    }
+  },
+  "components/GeocodeAttribution.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
+    }
+  },
+  "components/Header.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 4
+    }
+  },
   "components/MapView.tsx": {
     "aa-kit/no-hex-colour": {
       "count": 23
+    },
+    "aa-kit/no-raw-spacing": {
+      "count": 3
+    }
+  },
+  "components/PlanPrefill.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
+    }
+  },
+  "components/RoutePlanner.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 9
+    }
+  },
+  "components/StopActivities.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 3
+    }
+  },
+  "components/TourListPane.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 6
+    }
+  },
+  "components/TripPanel.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 20
+    }
+  },
+  "components/useTripFrame.ts": {
+    "aa-kit/no-raw-spacing": {
+      "count": 1
+    }
+  },
+  "ui/AiNotice.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
+    }
+  },
+  "ui/Badge.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
+    }
+  },
+  "ui/Button.tsx": {
+    "aa-kit/no-raw-font-size": {
+      "count": 1
     }
   }
 }

@@ -63,6 +63,8 @@ const config: Config = {
       fontSize: {
         display: ["var(--aa-text-display)", { lineHeight: "1.1", letterSpacing: "-0.015em", fontWeight: "600" }],
         h1: ["var(--aa-text-h1)", { lineHeight: "1.15", letterSpacing: "-0.01em", fontWeight: "600" }],
+        // AA-1201: the expressive h2 step (22 -> 30 px) the kit added with the productive scale.
+        h2: ["var(--aa-text-h2)", { lineHeight: "1.2", letterSpacing: "-0.01em", fontWeight: "600" }],
         h3: ["var(--aa-text-h3)", { lineHeight: "1.3", fontWeight: "600" }],
         lead: ["var(--aa-text-lead)", { lineHeight: "1.6" }],
         body: ["var(--aa-text-body)", { lineHeight: "1.65" }],
