@@ -19,7 +19,7 @@ import { parseNarration } from "@/lib/narration";
 import { useBrand } from "@/components/BrandContext";
 import type { NarrationSource } from "@/lib/brand";
 import { reasonText, stopLabel, unavailableBanner } from "@/lib/availability";
-import { ADVISOR_HANDOFF_DEMO, DEMO_NOTICE, plannerEndAction } from "@/lib/advisorDemo";
+import { DEMO_NOTICE, advisorDemoOf, plannerEndAction } from "@/lib/advisorDemo";
 import LeadForm from "@/components/LeadForm";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { plannerAgency, plannerTenant } from "@/lib/plannerTenant";
@@ -103,6 +103,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
     undoOrder,
     undoReorder,
     reorderFailed,
+    intent,
   } = useTrip();
   const t = usePlannerT(TRIP);
   const lang = usePlannerLang();
@@ -121,7 +122,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
   const agencyName = agency?.name || t("yourAgency");
   // AA-1264 (S300 UI audit T1): the AA demo ends on "Share this trip" (the footer's primary button); an agency's
   // planner ends on "Send to {agency}" and keeps the share link as the small block above the days.
-  const endAction = plannerEndAction(isAgencyPlanner(agencySlug));
+  // The switch is the admin setting carried on the intent (lib/advisorDemo.ts advisorDemoOf), the build value otherwise.
+  const handoffDemo = advisorDemoOf(intent);
+  const endAction = plannerEndAction(isAgencyPlanner(agencySlug), handoffDemo);
   // AA-1115: the words and legal links of this page's brand (an agency's own, or Adventure Asia's).
   const { copy, legal } = useBrand();
   const badge = copy.poweredBy(agency?.brandingBadge ?? false);
@@ -203,7 +206,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
       return;
     }
     // AA-1034 R0 (B2B-only model): the hand-off is a demo; nothing is sent and no contact details are asked for.
-    if (ADVISOR_HANDOFF_DEMO) {
+    if (handoffDemo) {
       setShowReg(false);
       setDemoNotice(true);
       return;

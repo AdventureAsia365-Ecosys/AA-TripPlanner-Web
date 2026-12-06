@@ -11,7 +11,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import PlannerApp from "../../plan/PlannerApp";
 import { parseIntent } from "@/lib/planIntent";
-import { getDayRange } from "@/lib/catalog";
+import { getPlannerSettings } from "@/lib/catalog";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
 import { agencyBrandCss } from "@/lib/tenantBrand";
 import { plannerLang } from "@/lib/planner.messages";
@@ -34,12 +34,13 @@ export default async function TenantPlanPage({ params, searchParams }: Props) {
   const site = await resolveTenant(tenant);
   if (!site) notFound();
   const brand = agencyBrandCss(site);
-  const [sp, dayRange] = await Promise.all([searchParams, getDayRange()]);   // AA-1223: the planner settings' range
+  // AA-1223: the planner settings' range; AA-1264: and the hand-off switch (the planner's end action).
+  const [sp, { dayRange, advisorDemo }] = await Promise.all([searchParams, getPlannerSettings()]);
   return (
     <>
       {brand && <style data-testid="tenant-brand">{brand}</style>}
       <PlannerApp
-        intent={parseIntent(sp, dayRange)}
+        intent={{ ...parseIntent(sp, dayRange), advisorDemo }}
         tenantSlug={site.slug}
         agency={{ name: site.name, brandingBadge: site.branding_badge }}
         lang={plannerLang(site.locale)}

@@ -101,15 +101,17 @@ Amazon Bedrock  — Cohere Embed v4: acc2 first, then acc3 via the satellite rol
 
 **B2B-only demo (AA-1034 R0, root ADR 0019 d8/d11, since 2026-11-03):** "Send to an advisor" is a demo. Adventure Asia
 sells to partner agencies only and keeps no traveller record of its own, so the button shows a demo notice
-(`frontend/lib/advisorDemo.ts`, build flag `NEXT_PUBLIC_ADVISOR_HANDOFF`, demo unless `live`) and
+(`frontend/lib/advisorDemo.ts`; since AA-1264 the planner pages read the admin setting
+`tripplanner.handoff.advisor_demo` from `GET /browse/planner-settings`, the build flag `NEXT_PUBLIC_ADVISOR_HANDOFF`,
+demo unless `live`, is only the fallback) and
 `POST /trip/{id}/send-to-advisor` answers 410 `{"error": "b2b_only"}` before any SQL (`backend/config.py`
 `ADVISOR_HANDOFF_DEMO`, a code default, on unless `ADVISOR_HANDOFF_DEMO=false`): no registration, no `sent` event, no
 `inquiry.submitted` outbox row, so no Booking case. The hand-off described below is frozen until leads go to the
 tenant's CRM (`lead.submitted.v1`). Since AA-1264 (S306) the AA demo does not even offer that button: its trip panel
 ends on **"Share this trip"** (the footer's primary, `lib/advisorDemo.ts` `plannerEndAction`, `components/ShareTrip.tsx`
 variant `primary`; a phone hands the read-only link to its share sheet) + "Print or save as PDF"; an agency tenant's
-planner (or a build with the hand-off `live`) keeps "Send to {agency}". A planner URL carrying a tour opens on the
-trip view on a phone, and a planner opened with a saved trip frames its stops on the map once (`lib/tripFrame.ts`).
+planner (or the hand-off setting off) keeps "Send to {agency}". On a phone a planner URL carrying a tour opens on the
+map (where the add-to-trip prompt shows) and moves to the trip view by itself once the route is applied, and a planner opened with a saved trip frames its stops on the map once (`lib/tripFrame.ts`).
 Journey J1 (home → country → tour → "Customise this trip" → "Share this trip", at most 5 taps at 1440 and 390) runs in
 `e2e/visual/journey.spec.ts` (report-only step of `visual.yml`; the trip calls are mocked).
 
@@ -653,8 +655,9 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
     (`POST /trip/{id}/apply-route`).
   - **Trip length range (AA-1223, CIS 516)**: the days a traveller can ask for are the CIS settings
     `tripplanner.planner.days_min` / `days_max` (default 2 / 30; bounds 1-7 / 14-60, so min < max). The browse Lambda
-    checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max}`,
-    60 s cache); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
+    checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max,
+    advisor_demo}`, 60 s cache; AA-1264 added the hand-off switch, read by the planner pages through
+    `getPlannerSettings`); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
     search, the route finder and `/plan?days=` use it (`frontend/lib/dayRange.ts`; default 2-30 when unreadable). A
     days field keeps the raw text while typing and is checked on blur / submit; a value brought inside the range
     says so ("Choose 2–30 days"). Tour pages put the tour's own length in the link; the planner brings it in range.

@@ -9,8 +9,23 @@ export function isAdvisorDemo(raw: string | undefined): boolean {
   return (raw ?? "").trim().toLowerCase() !== "live";
 }
 
-// Referenced literally so Next.js inlines it at build time.
+// Referenced literally so Next.js inlines it at build time. Only the FALLBACK since AA-1264 (S306 review): the planner
+// pages read the admin setting tripplanner.handoff.advisor_demo (CIS Platform > Settings > TripPlanner, the switch the
+// hand-off Lambda itself obeys) from GET /browse/planner-settings (advisorDemoFrom below, lib/catalog.ts
+// getPlannerSettings) and pass it on the plan intent; this build value applies only when that answer is unreadable.
 export const ADVISOR_HANDOFF_DEMO = isAdvisorDemo(process.env.NEXT_PUBLIC_ADVISOR_HANDOFF);
+
+/** The hand-off switch of a /browse/planner-settings answer (`advisor_demo`), or `fallback` when it is missing or not
+ * a boolean. */
+export function advisorDemoFrom(body: unknown, fallback: boolean = ADVISOR_HANDOFF_DEMO): boolean {
+  const v = (body ?? {}) as { advisor_demo?: unknown };
+  return typeof v.advisor_demo === "boolean" ? v.advisor_demo : fallback;
+}
+
+/** The switch in force on a planner: the setting carried by the plan intent, else the build fallback. */
+export function advisorDemoOf(intent: { advisorDemo?: boolean } | null | undefined): boolean {
+  return typeof intent?.advisorDemo === "boolean" ? intent.advisorDemo : ADVISOR_HANDOFF_DEMO;
+}
 
 /** The Lambda's answer while the demo is on. */
 export function isB2bOnly(status: number, body: { error?: string } | null | undefined): boolean {

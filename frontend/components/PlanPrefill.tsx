@@ -13,7 +13,7 @@ import { fetchTourRoute } from "@/lib/api";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { PREFILL, formatDaysIn } from "@/lib/planner.messages";
 import type { RouteProposal, TourRouteFallback } from "@/lib/types";
-import { plannerEndAction } from "@/lib/advisorDemo";
+import { advisorDemoOf, plannerEndAction } from "@/lib/advisorDemo";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { plannerTenant } from "@/lib/plannerTenant";
 
@@ -45,7 +45,7 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
   const formatDays = (n: number) => formatDaysIn(n, lang);
   const [st, setSt] = useState<State>({ s: "idle" });
   // AA-1264: on the AA demo the trip ends on "Share this trip", so the notes say "share it", not "send it to an advisor".
-  const share = plannerEndAction(isAgencyPlanner(plannerTenant())) === "share";
+  const share = plannerEndAction(isAgencyPlanner(plannerTenant()), advisorDemoOf(intent)) === "share";
   const started = useRef(false);
 
   const apply = async (p: RouteProposal) => {

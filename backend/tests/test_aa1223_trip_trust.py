@@ -61,15 +61,23 @@ def test_the_range_settings_fall_back_to_the_cis_seed():
 
 @pytest.mark.asyncio
 async def test_planner_settings_route_and_the_route_finder_follow_the_settings(monkeypatch):
-    values = {settings.PLANNER_DAYS_MIN: 3, settings.PLANNER_DAYS_MAX: 45}
+    values = {settings.PLANNER_DAYS_MIN: 3, settings.PLANNER_DAYS_MAX: 45, settings.ADVISOR_HANDOFF_DEMO: False}
     monkeypatch.setattr(settings, "get", lambda key, tenant_id=None: values[key])
     res = await handler.route("GET", "/browse/planner-settings", {}, pool=None)
-    assert res["statusCode"] == 200 and json.loads(res["body"]) == {"days_min": 3, "days_max": 45}
+    # AA-1264: the hand-off switch travels with the range, so the planner's end action follows the admin setting.
+    assert res["statusCode"] == 200 and json.loads(res["body"]) == {"days_min": 3, "days_max": 45, "advisor_demo": False}
     assert "max-age=60" in res["headers"]["cache-control"]
     # outside the range: refused before any SQL (pool=None would fail on use)
     for days in ("2", "46", "x"):
         res = await handler.route("GET", "/browse/routes", {"country": "Laos", "days": days}, pool=None)
         assert res["statusCode"] == 400 and "3-45" in json.loads(res["body"])["error"], days
+
+
+@pytest.mark.asyncio
+async def test_planner_settings_answer_the_hand_off_switch_default():
+    settings.invalidate()
+    res = await handler.route("GET", "/browse/planner-settings", {}, pool=None)
+    assert json.loads(res["body"])["advisor_demo"] is config.ADVISOR_HANDOFF_DEMO
 
 
 def test_the_route_name_is_logged():
