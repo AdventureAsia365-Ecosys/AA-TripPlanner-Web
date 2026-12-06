@@ -8,6 +8,7 @@
 
 import { isTenantSlug } from "./tenantSlug.ts";
 import { linkDays } from "./dayRange.ts";
+import type { TenantTourDetail, TourDetail } from "./catalogTypes.ts";
 
 export type TourListSource = "aa" | "tenant";
 
@@ -56,15 +57,6 @@ export function tenantPlanHref(
   return `/${tenant}/plan?${p}`;
 }
 
-/** The tenant's itinerary text as paragraphs (blank lines split them; single newlines stay inside one). */
-export function itineraryParagraphs(text: string | null | undefined): string[] {
-  if (!text) return [];
-  return text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-}
-
 // AA-1094 (EU AI Act Art. 50(2)): the machine-readable mark on a tenant's AI-written text blocks (summary, highlights,
 // itinerary), from the browse answer's `ai` (backend tenant_ai_mark): an AI rewrite made at `generated_at`, or a
 // version the agency edited (`human_edited`, no generation time of its own).
@@ -90,4 +82,91 @@ export function tenantTextMark(ai: { generated_at: string | null; human_edited: 
 export function tenantPlanPathFromPath(pathname: string | null | undefined): string {
   const first = (pathname ?? "").split("/")[1] ?? "";
   return isTenantSlug(first) ? `/${first}/plan` : "/plan";
+}
+
+// AA-1344 (S300 UI audit C5): the agency's tour page renders through the AA tour page's body
+// (components/site/TourDetailView.tsx, agency mode), so both share the gallery, the facts, the day-by-day timeline and
+// the "Make it yours" card. The agency's tour carries its own free-text itinerary, not day rows: a text whose lines
+// start "Day 1", "Day 2"… (in order, at least two) becomes those days; any other text stays one block, shown collapsed
+// under "Full itinerary". Never rewritten: the days are the agency's own words, split at its own markers.
+// Two linear steps, no overlapping quantifiers (an agency writes this text, so a backtracking pattern on a long line
+// would stall the page render): the marker, then at most one separator before the title.
+const DAY_MARKER_RE = /^\s*day\s+(\d{1,3})(?!\w)/i;
+const DAY_SEPARATOR_RE = /^\s*[:.)\-–—]?/;
+// Every line break JavaScript knows, so a lone \r or a line / paragraph separator never stays inside a line.
+const LINE_BREAK_RE = /\r\n?|\n|\u2028|\u2029/;
+
+export interface ParsedDay {
+  day_number: number;
+  title: string;
+  body: string;
+  places: string[];
+}
+
+/** The day a line opens ("Day 3 — Lake walk" -> 3, "Lake walk"), or null. */
+function dayMarker(line: string): { n: number; title: string } | null {
+  const m = DAY_MARKER_RE.exec(line);
+  if (!m) return null;
+  const title = line.slice(m[0].length).replace(DAY_SEPARATOR_RE, "").trim();
+  return { n: Number(m[1]), title: title || `Day ${m[1]}` };
+}
+
+/** The days of an itinerary text written as "Day N <title>" blocks, or [] when it is not (fewer than two markers, or
+ * markers out of order). Text before the first marker is kept at the top of day 1's body. */
+export function itineraryDays(text: string | null | undefined): ParsedDay[] {
+  const days: ParsedDay[] = [];
+  const intro: string[] = [];
+  const bodies: string[][] = [];
+  for (const line of (text ?? "").split(LINE_BREAK_RE)) {
+    const marker = dayMarker(line);
+    if (!marker) {
+      (bodies.length ? bodies[bodies.length - 1] : intro).push(line);
+      continue;
+    }
+    if (days.length && marker.n <= days[days.length - 1].day_number) return [];
+    days.push({ day_number: marker.n, title: marker.title, body: "", places: [] });
+    bodies.push([]);
+  }
+  if (days.length < 2) return [];
+  days.forEach((d, i) => (d.body = bodies[i].join("\n").trim()));
+  const lead = intro.join("\n").trim();
+  if (lead) days[0].body = `${lead}\n\n${days[0].body}`.trim();
+  return days;
+}
+
+/** The agency's tour in the shape of the AA tour page body: its own text and photos, the days parsed from its
+ * itinerary, and nothing AA-only (no AA price, no inclusions or activities of the AA catalogue, no route places). */
+export function tenantTourDetail(t: TenantTourDetail): TourDetail {
+  return {
+    source_id: t.source_id,
+    tour_id: t.tour_id,
+    slug: t.slug,
+    title: t.title,
+    subtitle: t.subtitle,
+    summary: t.summary,
+    description: null,
+    highlights: t.highlights,
+    country: t.country,
+    country_slug: t.country_slug,
+    duration_raw: t.duration_raw,
+    duration_days: t.duration_days,
+    activities: [],
+    inclusions: null,
+    exclusions: null,
+    best_time_to_go: t.best_time_to_go,
+    group_size: null,
+    lifecycle_stage: null,
+    itinerary_text: t.itinerary_text,
+    cover_url: t.cover_url,
+    cover_source: t.cover_source,
+    cover_place: t.cover_place,
+    photo_count: t.photo_count,
+    published_at: null,
+    updated_at: null,
+    ai: t.ai,
+    from_price: null,
+    days: itineraryDays(t.itinerary_text),
+    places: [],
+    photos: t.photos.map((p, i) => ({ ...p, position: i + 1 })),
+  };
 }

@@ -261,6 +261,36 @@ async def test_destination_page():
     assert [t["title"] for t in page["tours"]][0] == "Hanoi and Ha Long Bay"
 
 
+async def test_destination_page_lists_every_tour_with_its_filter_facts():
+    # AA-1342 (S300 UI audit T4): the page lists the whole country, not the featured first page only.
+    _, page, _ = await _get("/browse/catalog/destinations/vietnam")
+    assert len(page["tour_list"]) == page["tour_count"] == 2
+    assert [t["title"] for t in page["tour_list"]][: len(page["tours"])] == [t["title"] for t in page["tours"]]
+    by_title = {t["title"]: t for t in page["tour_list"]}
+    hanoi = by_title["Hanoi and Ha Long Bay"]
+    # place activity types of its days, most frequent first then by name
+    assert hanoi["activity_types"] == ["boat trip", "food", "kayaking", "walking"]
+    assert hanoi["months"] == [1, 2, 3, 4, 10, 11, 12]  # "October to April"
+    mekong = by_title["Mekong Delta by Boat"]
+    assert mekong["activity_types"] == ["boat trip", "food"] and mekong["months"] == [1, 2, 3, 11, 12]
+    assert mekong["cover_source"] == "country"  # the cover fallback covers the whole list
+
+
+async def test_destination_page_full_list_adds_no_read():
+    pool = fx.FakeCatalogPool(tours=_without_photos(0))
+    await _get("/browse/catalog/destinations/vietnam", pool=pool)
+    assert sum(1 for q, _ in pool.calls if q == cat.COUNTRY_PLACES_SQL) == 1
+    assert sum(1 for q, _ in pool.calls if q == cat.TOUR_CARDS_SQL) == 1
+    assert not any(q == cat.TOUR_DESTINATIONS_SQL for q, _ in pool.calls)
+
+
+def test_tour_facets_without_months_or_places():
+    card = {"tour_id": "t1", "best_time_to_go": "Best in the dry season"}
+    rows = [{"tour_id": "t2", "activity_types": ["trekking"]}, {"tour_id": "t1", "activity_types": None}]
+    assert cat.tour_facets(card, rows) == {"activity_types": [], "months": None}
+    assert cat.tour_facets({"tour_id": "t1", "best_time_to_go": None}, []) == {"activity_types": [], "months": None}
+
+
 async def test_destination_place_without_geocode_is_left_out():
     _, page, _ = await _get("/browse/catalog/destinations/sri-lanka")
     assert [p["name"] for p in page["places"]] == ["Ella", "Kandy"]  # not Nuwara Eliya (no lat/lng)

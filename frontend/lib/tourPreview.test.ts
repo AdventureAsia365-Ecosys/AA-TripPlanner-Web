@@ -142,8 +142,8 @@ test("5. the page is never indexed, cached or a tenant, and offers no booking", 
   const view = src("components/site/TourDetailView.tsx");
   assert.match(view, /return preview \? <PreviewBanner expiresAt=\{preview\.expiresAt\} \/> : <JsonLd data=\{tripJsonLd\(t, points\)\} \/>;/);
   assert.match(view, /<PageMarks t=\{t\} points=\{points\} preview=\{preview\} \/>/);
-  assert.match(view, /\{preview \? <PreviewNote \/> : <CtaCard t=\{t\} \/>\}/);
-  assert.match(view, /\{!preview && t\.days\.length >= CTA_BAND_MIN_DAYS && \(/);
+  assert.match(view, /aside=\{preview \? <PreviewNote \/> : <CtaCard t=\{t\} \/>\}/);
+  assert.match(view, /!preview && t\.days\.length >= CTA_BAND_MIN_DAYS && \(/);
   assert.match(view, /\{!preview && <MobileCtaBar t=\{t\} \/>\}/);
   // planHref (the planner and advisor links) only appears in the booking parts hidden above
   const uses = [...view.matchAll(/planHref\(t/g)].length;
@@ -194,9 +194,9 @@ test("8. the static map loads on a preview: origin-only Referer on the map image
   assert.match(img, /export default function NearViewImage\(\{ src, alt, className, \.\.\.rest \}: NearViewImageProps\)/);
   assert.doesNotMatch(img, /referrerPolicy/, "NearViewImage must not set or drop referrerPolicy itself");
   assert.equal([...img.matchAll(/<img\b[^>]*\{\.\.\.rest\}/g)].length, 2, "both <img> elements spread ...rest");
-  // One map for both pages: TourDetailView renders the same StaticMap with no preview branch around it (published tour
-  // and preview), and the destination page uses the same component.
-  const view = src("components/site/TourDetailView.tsx");
+  // One map for both pages: the tour body (components/site/TourBody.tsx, AA-1344) renders the same StaticMap with no
+  // preview branch around it (published tour and preview), and the destination page uses the same component.
+  const view = src("components/site/TourBody.tsx");
   assert.match(view, /\{\(points\.length > 0 \|\| lines\.length > 0\) && \(\s*<section[^>]*aria-labelledby="route-map">/);
   assert.match(view, /<StaticMap points=\{points\} lines=\{lines\} route /);
   assert.match(src("app/destinations/[country]/page.tsx"), /<StaticMap points=\{points\}/);

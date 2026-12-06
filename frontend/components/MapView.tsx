@@ -44,6 +44,7 @@ import GeocodeAttribution from "./GeocodeAttribution";
 import { useStopSync, useTrip } from "@/lib/useTrip";
 import DestinationPopup from "./DestinationPopup";
 import { markerLabel, markerOf, markerStops } from "@/lib/stopSync";
+import { useTripFrame } from "./useTripFrame";
 
 const SOURCE_ID = "destinations";
 // AA-847 slice 6d (owner decision S246, D1): rivers, roads and trails are drawn as lines (unclustered, deduped by id),
@@ -671,6 +672,8 @@ export default function MapView() {
     engineRef.current?.fitTo(searchResults.map(frameOf), { padding: 80, maxZoom: 9, durationMs: 600 });
   }, [searchResults, setSourceData, mapReady]);
 
+  useTripFrame(engineRef, mapReady); // AA-1264 (T8): a restored trip is framed once (components/useTripFrame.ts)
+
   // Draw the trip path (day-ordered line + numbered stops) from the itinerary.
   // AA-847 slice 6d: a river / road / trail day is not a stop; its stretch between the two stops is a gold "feature"
   // leg that replaces the road / flight leg between them (lib/lines.ts planTrip).
@@ -685,12 +688,8 @@ export default function MapView() {
 
     const plan = planTrip(itinerary);
 
-    const flightSrc = map.getSource(TRIP_FLIGHT_SOURCE) as
-      | mapboxgl.GeoJSONSource
-      | undefined;
-    const gatewaySrc = map.getSource(TRIP_GATEWAY_SOURCE) as
-      | mapboxgl.GeoJSONSource
-      | undefined;
+    const flightSrc = map.getSource(TRIP_FLIGHT_SOURCE) as mapboxgl.GeoJSONSource | undefined;
+    const gatewaySrc = map.getSource(TRIP_GATEWAY_SOURCE) as mapboxgl.GeoJSONSource | undefined;
 
     const stops = plan.stops.map((p) => p.coord);
 

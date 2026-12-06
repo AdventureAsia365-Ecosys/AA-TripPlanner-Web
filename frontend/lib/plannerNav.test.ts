@@ -68,6 +68,8 @@ test("every in-site way into the planner is a document load", () => {
     "../app/destinations/[country]/page.tsx",
     "../app/tours/[slug]/page.tsx",
     "../components/site/TourDetailView.tsx",   // AA-1181 b: the tour page body
+    "../components/site/TourBody.tsx",   // AA-1344: the body shared with an agency's tour page
+    "../components/site/AgencyTourView.tsx",
     "../components/site/PreviewBanner.tsx",
   ]) {
     assert.doesNotMatch(read(f), /from "next\/link"/, f);
