@@ -24,6 +24,28 @@ export interface MapEngineOptions {
   onError?: (message: string) => void;
 }
 
+/** Attribute an app puts on a panel that floats over the top of the map (search, filters). Framing keeps the stops
+ *  out from under it: the top padding grows to the part of the map the panel covers. */
+export const MAP_OVERLAY_TOP = "data-map-overlay-top";
+
+/** The padding of one framing: the plain number, or (when a top overlay covers the map) the same number on three sides
+ *  and the covered height plus a margin on top. Falls back to the plain number when the rest would not fit. */
+export function framePadding(container: HTMLElement, base: number): number | { top: number; bottom: number; left: number; right: number } {
+  if (typeof document === "undefined" || typeof container.getBoundingClientRect !== "function") return base;
+  const m = container.getBoundingClientRect();
+  let covered = 0;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>(`[${MAP_OVERLAY_TOP}]`))) {
+    const r = el.getBoundingClientRect();
+    if (r.height <= 0 || r.width <= 0) continue;
+    if (r.bottom <= m.top || r.top >= m.bottom || r.right <= m.left || r.left >= m.right) continue;
+    covered = Math.max(covered, r.bottom - m.top);
+  }
+  if (covered <= 0) return base;
+  const top = Math.max(base, Math.round(covered) + Math.round(base / 2));
+  if (top + base >= m.height - 40) return base; // too little map left: frame as before rather than refuse to fit
+  return { top, bottom: base, left: base, right: base };
+}
+
 export interface FitOptions {
   padding?: number;
   maxZoom?: number;
@@ -133,7 +155,7 @@ export function createMapEngine(gl: MapboxModule, opts: MapEngineOptions): MapEn
           [b[0], b[1]],
           [b[2], b[3]],
         ],
-        { padding: fit.padding ?? 80, maxZoom: fit.maxZoom ?? 9, duration: camMs(fit.durationMs ?? 600) },
+        { padding: framePadding(opts.container, fit.padding ?? 80), maxZoom: fit.maxZoom ?? 9, duration: camMs(fit.durationMs ?? 600) },
       );
       return true;
     },

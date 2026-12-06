@@ -243,6 +243,28 @@ test("setData writes an existing source only; fitTo frames and follows the motio
   assert.deepEqual(map.eases[0], { center: [100, 10], zoom: 8 });
 });
 
+test("framePadding: a top overlay over the map grows the top padding; none, off-map or too tall keeps the number", () => {
+  const rect = (top: number, left: number, w: number, h: number) => ({ top, left, right: left + w, bottom: top + h, width: w, height: h });
+  const box = { getBoundingClientRect: () => rect(100, 0, 800, 600) } as unknown as HTMLElement;
+  const g = globalThis as any;
+  const saved = g.document;
+  const overlays: unknown[] = [];
+  g.document = { querySelectorAll: (sel: string) => (sel === `[${core.MAP_OVERLAY_TOP}]` ? overlays : []) };
+  try {
+    assert.equal(core.framePadding(box, 80), 80);
+    overlays.push({ getBoundingClientRect: () => rect(116, 16, 600, 180) }); // covers the map down to y=296 (196 px)
+    assert.deepEqual(core.framePadding(box, 80), { top: 236, bottom: 80, left: 80, right: 80 });
+    overlays.push({ getBoundingClientRect: () => rect(0, 0, 0, 0) }); // hidden panels do not count
+    assert.deepEqual(core.framePadding(box, 80), { top: 236, bottom: 80, left: 80, right: 80 });
+    overlays.splice(0, overlays.length, { getBoundingClientRect: () => rect(800, 0, 300, 50) }); // below the map
+    assert.equal(core.framePadding(box, 80), 80);
+    overlays.splice(0, overlays.length, { getBoundingClientRect: () => rect(100, 0, 800, 520) }); // leaves no room
+    assert.equal(core.framePadding(box, 80), 80);
+  } finally {
+    g.document = saved;
+  }
+});
+
 test("setMarkers keeps, moves, replaces and removes markers by key; destroy removes everything once", () => {
   markersAlive.clear();
   const engine = core.createMapEngine(fakeGl(), { container, accessToken: TOKEN });
