@@ -24,6 +24,32 @@ export interface MapEngineOptions {
   onError?: (message: string) => void;
 }
 
+/** Attribute an app puts on a panel that floats over the top of the map (search, filters). Framing keeps the stops
+ *  out from under it: the top padding grows to the part of the map the panel covers. */
+export const MAP_OVERLAY_TOP = "data-map-overlay-top";
+
+type Box = Pick<DOMRect, "top" | "bottom" | "left" | "right" | "width" | "height">;
+
+/** How far down from the map's top edge the panel reaches (0 when it is hidden or does not overlap the map). */
+function coveredBy(map: Box, panel: Box): number {
+  if (panel.height <= 0 || panel.width <= 0) return 0;
+  const apart = panel.bottom <= map.top || panel.top >= map.bottom || panel.right <= map.left || panel.left >= map.right;
+  return apart ? 0 : panel.bottom - map.top;
+}
+
+/** The padding of one framing: the plain number, or (when a top overlay covers the map) the same number on three sides
+ *  and the covered height plus a margin on top. Falls back to the plain number when the rest would not fit. */
+export function framePadding(container: HTMLElement, base: number): number | { top: number; bottom: number; left: number; right: number } {
+  if (typeof document === "undefined" || typeof container.getBoundingClientRect !== "function") return base;
+  const m = container.getBoundingClientRect();
+  const panels = Array.from(document.querySelectorAll<HTMLElement>(`[${MAP_OVERLAY_TOP}]`));
+  const covered = Math.max(0, ...panels.map((el) => coveredBy(m, el.getBoundingClientRect())));
+  if (covered <= 0) return base;
+  const top = Math.max(base, Math.round(covered) + Math.round(base / 2));
+  if (top + base >= m.height - 40) return base; // too little map left: frame as before rather than refuse to fit
+  return { top, bottom: base, left: base, right: base };
+}
+
 export interface FitOptions {
   padding?: number;
   maxZoom?: number;
@@ -133,7 +159,7 @@ export function createMapEngine(gl: MapboxModule, opts: MapEngineOptions): MapEn
           [b[0], b[1]],
           [b[2], b[3]],
         ],
-        { padding: fit.padding ?? 80, maxZoom: fit.maxZoom ?? 9, duration: camMs(fit.durationMs ?? 600) },
+        { padding: framePadding(opts.container, fit.padding ?? 80), maxZoom: fit.maxZoom ?? 9, duration: camMs(fit.durationMs ?? 600) },
       );
       return true;
     },

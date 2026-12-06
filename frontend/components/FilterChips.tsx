@@ -107,7 +107,7 @@ export default function FilterChips() {
 
   return (
     <div className="pointer-events-none absolute left-4 right-4 top-4 z-10 flex justify-start">
-      <div className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-k-line bg-k-card shadow-aa backdrop-blur">
+      <div data-map-overlay-top="" className="pointer-events-auto w-full max-w-2xl rounded-2xl border border-k-line bg-k-card shadow-aa backdrop-blur">
         {/* Search + toggle row */}
         <div className="flex items-center gap-2 px-3 py-2.5">
           <span className="flex h-9 flex-1 items-center gap-2 rounded-xl border border-k-line bg-k-neutral-bg px-3">
