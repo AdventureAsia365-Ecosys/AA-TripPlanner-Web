@@ -6,10 +6,14 @@
 2. The connection share stops calls: every deployment left out by TripPlanner's share (over it, or unreadable: fail
    closed) and nothing attempted -> AiPaused('connection_cap'); the default of the switch is on.
 3. The failover drill op (assembly/failover_drill.py): dry run plans the hops without a call; apply drills each hop with
-   the earlier ones switched off for the request only, records every attempt and reports a verdict per request.
+   the earlier ones switched off for the request only, records every attempt and reports a verdict per request (a
+   refusing hop is 'refused' even when a later hop answered in the same request; one usable hop is drilled alone).
+4. The US rule (shared/inference_geo.py, root ADR 0009 decision 10): TripPlanner text calls the us. twin of a global.
+   profile, never another geography; embedding deployments pass unchanged.
 Fakes only (no AWS, no DB); invented account ids, model, connection and wire names."""
 from __future__ import annotations
 
+import dataclasses
 from contextlib import asynccontextmanager
 
 import pytest
@@ -18,6 +22,7 @@ from backend import config
 from backend.assembly import failover_drill as fd
 from backend.assembly import handler
 from backend.shared import connection_share as cs
+from backend.shared import inference_geo as geo
 from backend.shared import llm_gateway as gw
 from backend.shared import settings
 from backend.tests.test_llm_gateway_deployments import DENIED, Stub, StubSts, _setup  # noqa: F401 — autouse setup
@@ -162,18 +167,20 @@ class Conn:
 
 
 class FakeGateway:
-    """generate_text stand-in: answers from the first hop not switched off, unless that hop is in ``refuse``."""
+    """generate_text stand-in: answers from the first hop not switched off, unless that hop is in ``refuse`` (an access
+    refusal) or ``broken`` (another error)."""
 
-    def __init__(self, refuse=(), cost=0.0004):
-        self.refuse, self.cost, self.calls = set(refuse), cost, []
+    def __init__(self, refuse=(), cost=0.0004, broken=()):
+        self.refuse, self.broken, self.cost, self.calls = set(refuse), set(broken), cost, []
 
     def __call__(self, route, system, user, max_tokens, *, failures=None):
         model = route.models[0]
         assert len(route.models) == 1 and route.stage == fd.STAGE
         self.calls.append(sorted(d.connection_key for d in model.deployments if not d.connection_enabled))
         for d in gw.deployment_plan(route, model).items:
-            if d.connection_key in self.refuse:
-                failures.append(gw._failed(route, model, d, 0, DENIED))  # noqa: SLF001
+            if d.connection_key in self.refuse | self.broken:
+                error = DENIED if d.connection_key in self.refuse else "simulated failure"
+                failures.append(gw._failed(route, model, d, 0, error))  # noqa: SLF001
                 continue
             return "ready", gw.Call(route.stage, route.role, model.key, d.connection_key, 30, 2, self.cost, False,
                                     stop_reason="end_turn")
@@ -236,9 +243,16 @@ async def test_apply_drills_each_hop_and_records_every_attempt(drill_env):
 async def test_a_refusing_first_hop_is_reported_and_the_next_step_answers(drill_env):
     recorded, _ = drill_env
     out = await fd.run(Conn(), fd.parse_spec({"apply": True, "stop_usd": 0.05}), FakeGateway(refuse={"zz-acc3"}))
-    # step 0: acc3 refuses, the gateway itself fails over to acc1 (moved); step 1: acc1 with acc3 switched off.
-    assert [r["verdict"] for r in out["results"]] == ["moved", "pass"] and out["ok"] is False
+    # step 0: acc3 refuses and the gateway itself answers from acc1 in the same request (the AA-1280 case: refused);
+    # step 1: acc1 with acc3 switched off (pass). TripPlanner answered while acc3 refused: ok.
+    assert [r["verdict"] for r in out["results"]] == ["refused", "pass"] and out["ok"] is True
+    assert out["results"][0]["answered"] == "zz-acc1"
     assert [c.account for c, _ in recorded] == ["zz-acc3", "zz-acc1", "zz-acc1"]
+
+
+async def test_another_error_on_the_first_hop_is_moved_and_fails_the_drill(drill_env):
+    out = await fd.run(Conn(), fd.parse_spec({"apply": True, "stop_usd": 0.05}), FakeGateway(broken={"zz-acc3"}))
+    assert [r["verdict"] for r in out["results"]] == ["moved", "pass"] and out["ok"] is False
 
 
 async def test_a_failing_last_hop_fails_the_drill(drill_env):
@@ -257,10 +271,35 @@ async def test_apply_is_refused_over_budget_or_when_a_cap_refuses(drill_env):
     assert out["status"] == 409 and out["error"] == "not_ready" and gate.calls == []
 
 
-async def test_one_hop_is_not_drillable(drill_env, monkeypatch):
+async def test_one_usable_hop_is_drilled_alone_and_the_others_are_listed(drill_env, monkeypatch):
+    # acc3 behind an open CIS circuit (after its refusals): the route has acc1 only. The drill runs that hop and keeps
+    # the reason acc3 was skipped, so the three-app report still has TripPlanner's answer.
+    acc3 = dataclasses.replace(MODEL.deployments[0], connection_circuit_class="access_denied",
+                               circuit_open_until=4102444800.0)
+    model = dataclasses.replace(MODEL, deployments=(acc3, MODEL.deployments[1]))
+
+    async def load_route(db, stage, *, borrow_from=None):
+        return gw.Route("tp_plan_chat", "writer", (model,), None)
+
+    monkeypatch.setattr(gw, "load_route", load_route)
+    dry = await fd.run(Conn(), fd.parse_spec({}), FakeGateway())
+    assert dry["hops"] == ["zz-acc1"] and dry["blockers"] == []
+    assert any("zz-acc3: circuit open" in n for n in dry["not_drilled"])
+    out = await fd.run(Conn(), fd.parse_spec({"apply": True, "stop_usd": 0.05}), FakeGateway())
+    assert out["status"] == 200 and [r["verdict"] for r in out["results"]] == ["pass"] and out["ok"] is True
+
+
+async def test_no_usable_hop_is_a_blocker(drill_env, monkeypatch):
     monkeypatch.setattr(config, "BEDROCK_ACCT_PAYER", "")
-    out = await fd.run(Conn(), fd.parse_spec({}), FakeGateway())
-    assert out["hops"] == ["zz-acc3"] and "nothing to fail over to" in out["blockers"][0]
+    monkeypatch.setattr(config, "BEDROCK_ACCT_PRIMARY", "")
+    lone = sonnet(sat("zz-acc1", gw.PAYER_ACCOUNT_ENV, 90))
+
+    async def load_route(db, stage, *, borrow_from=None):
+        return gw.Route("tp_plan_chat", "writer", (lone,), None)
+
+    monkeypatch.setattr(gw, "load_route", load_route)
+    out = await fd.run(Conn(), fd.parse_spec({"apply": True, "stop_usd": 0.05}), FakeGateway())
+    assert out["status"] == 409 and out["error"] == "not_ready" and "no hop to drill" in out["blockers"][0]
 
 
 async def test_the_op_is_dev_only_and_validates_its_payload(monkeypatch):
@@ -314,3 +353,55 @@ async def test_direct_op_dispatches_the_drill(monkeypatch):
     monkeypatch.setattr(fd, "run_event", run_event)
     assert await redteam.direct_op({"failover_drill": {"calls": 1}}) == {"status": 200}
     assert seen == [{"calls": 1}]
+
+
+# --- 4. TripPlanner text stays in the US (root ADR 0009 decision 10) ------------------------------------------------
+
+@pytest.mark.parametrize("wire,region,expected", [
+    ("global.anthropic.zz-sonnet", "us-west-1", "us.anthropic.zz-sonnet"),
+    ("global.anthropic.zz-sonnet", None, "us.anthropic.zz-sonnet"),
+    ("us.anthropic.zz-sonnet", "us-west-1", "us.anthropic.zz-sonnet"),
+    ("eu.anthropic.zz-sonnet", "us-west-1", None),
+    ("apac.anthropic.zz-sonnet", "us-west-1", None),
+    ("us-gov.anthropic.zz-sonnet", "us-west-1", None),
+    ("anthropic.zz-sonnet", "us-west-1", "anthropic.zz-sonnet"),
+    ("anthropic.zz-sonnet", "eu-west-1", None),
+    ("wire.zz-double", "eu-west-1", "wire.zz-double"),
+])
+def test_us_wire_id(wire, region, expected):
+    assert geo.us_wire_id(wire, region) == expected
+
+
+def _geo(key: str, env: str, prio: int, wire: str) -> gw.Deployment:
+    return dataclasses.replace(sat(key, env, prio), wire_id=wire)
+
+
+GLOBAL_MODEL = sonnet(_geo("zz-acc3", gw.SATELLITE_ACCOUNT_ENV, 10, "global.anthropic.zz-sonnet"),
+                      _geo("zz-acc1", gw.PAYER_ACCOUNT_ENV, 90, "global.anthropic.zz-sonnet"))
+
+
+def test_the_plan_calls_the_us_twin_of_every_global_profile_and_leaves_other_geographies_out():
+    plan = gw.deployment_plan(chat_route(GLOBAL_MODEL), GLOBAL_MODEL)
+    assert [(d.connection_key, d.wire_id) for d in plan.items] == [("zz-acc3", "us.anthropic.zz-sonnet"),
+                                                                  ("zz-acc1", "us.anthropic.zz-sonnet")]
+    eu = sonnet(_geo("zz-acc1", gw.PAYER_ACCOUNT_ENV, 90, "eu.anthropic.zz-sonnet"))
+    plan = gw.deployment_plan(chat_route(eu), eu)
+    assert plan.items == [] and "is not a US inference profile" in plan.notes[0]
+
+
+def test_acc1_answers_on_the_us_profile_when_acc3_refuses():
+    acc3, acc1, failures = Stub(DENIED), Stub(), []
+    _text, call = gw.generate_text(chat_route(GLOBAL_MODEL), "s", "u", 100,
+                                   client_factory=by_account({PRIMARY_ID: acc3, PAYER_ID: acc1}, []),
+                                   failures=failures)
+    assert acc3.calls == ["us.anthropic.zz-sonnet"] and acc1.calls == ["us.anthropic.zz-sonnet"]
+    assert call.account == "zz-acc1" and call.wire_id == "us.anthropic.zz-sonnet"
+    assert failures[0].wire_id == "us.anthropic.zz-sonnet"
+
+
+def test_an_embedding_deployment_keeps_its_global_profile():
+    embed = gw.Model("zz-embed", "cohere", "embed", {}, 0.1, 0.0,
+                     deployments=(gw.Deployment("zz-acc2", "global.cohere.zz-embed", 1, kind="bedrock",
+                                                auth_mode="task_role", data_scope="aws_only"),))
+    route = gw.Route("tp_search_embed", "embed", (embed,), None)
+    assert [d.wire_id for d in gw.deployment_plan(route, embed).items] == ["global.cohere.zz-embed"]

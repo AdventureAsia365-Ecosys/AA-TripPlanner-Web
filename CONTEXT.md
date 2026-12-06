@@ -430,7 +430,10 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   them now, one step per hop, the bound); `{"failover_drill": {"apply": true, "stop_usd": <cap>, "calls": 1..5}}`
   sends tiny probe requests on the stage `adhoc_aa1280_drill_tp`, step k with the connections of hops 0..k-1 marked
   off in the request's own copy of the route (nothing shared is switched, nothing to restore), one ledger row per
-  attempt, a verdict per request (pass / moved / refused / fail) and `ok`. The root driver
+  attempt, a verdict per request (pass / refused / moved / fail; `refused` = the expected hop refused, even when a
+  later hop then answered in the same request: acc3 refusing and acc1 answering passes the drill) and `ok`. One usable
+  hop (the others behind an open circuit, a used-up share, no credentials) is drilled alone, the skipped hops listed in
+  `not_drilled`. The root driver
   `tools/llm/aa1280_failover_drill.py` runs it beside the CIS and CRM drills.
 - Runtime: **Python 3.12**. The two functions are separate deploy units so the cacheable read
   path and the expensive stateful path scale and cache independently.
@@ -1328,7 +1331,12 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
   `AA1-Bedrock-Invoker` with its own ExternalId from `BEDROCK_ROLE_NAME_PAYER` / `BEDROCK_EXTERNAL_ID_PAYER`, AA-CIS-Infra
   `tripplanner_llm_acc1.tf`; without `BEDROCK_ACCT_PAYER` the acc1 deployments are left out before any attempt). The
   accounts are `bedrock_satellite.TARGETS`. The deployments run in the CIS priority order (acc3 rows before acc1's
-  today), so acc1 answers when acc3 refuses; when every hop fails or is skipped the route's next model is tried, then
+  today), so acc1 answers when acc3 refuses. **US only for text (AA-1280 review, root ADR 0009 decision 10: no
+  `global.` profile for a TripPlanner stage):** `deployment_plan` calls a text deployment through
+  `inference_geo.in_us`, so a `global.<id>` wire id is called as its `us.<id>` twin (US regions only; the acc1 invoker
+  grants those profiles, AA-CIS-Infra `tp_us_models`), another geography is left out with a note, and the ledger row
+  carries the `us.` id. The CIS rows keep `global.` for CIS's own stages. Embedding stays on acc2's `global.` Cohere
+  profile (its `us.` quota is 20 rpm and fixed, CIS 238): an open decision for the tech lead; when every hop fails or is skipped the route's next model is tried, then
   the call degrades (narration falls back to AA text, search to
   keyword ranking). The route view also carries `route_deadline_s` since CIS 341 (the E1 deadline reads it).
   Cohere embeddings run on acc2 first; the route's satellite row (`cohere-embed-v4-acc3`, CIS

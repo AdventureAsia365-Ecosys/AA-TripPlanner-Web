@@ -114,7 +114,7 @@ from backend.aa_llm import budget as core_budget
 from backend.aa_llm import contract, ledger, pricing
 from backend.aa_llm import errors as core_errors
 from backend.shared import app_profile, bedrock_satellite, llm_breaker, observability, prompt_registry
-from backend.shared import connection_share, spend_rules, tenant, tenant_budget
+from backend.shared import connection_share, inference_geo, spend_rules, tenant, tenant_budget
 from backend.shared.spend_rules import _alert, _alerted, _stage_cap  # noqa: F401 — moved (AA-1126), same names
 from backend.shared.bedrock_satellite import BedrockError, ClientFactory
 
@@ -639,12 +639,12 @@ def deployment_plan(route: Route, model: Model, *, now: Optional[float] = None) 
     """AA-1027 E3 — where `model` is called for `route`, in order (CIS vendor_route.deployment_plan for what
     TripPlanner can call): enabled deployment on an enabled connection TripPlanner can call (`_uncallable`); a
     connection that serves the route's role (`served_roles`, None = every role); a data scope the stage allows (with
-    no stage policy a vendor_direct connection only as the first candidate, CIS slice S5's rule); then the connection
-    share and no open circuit (`llm_breaker`: the CIS state from the view, then this container's). Never raises."""
+    no stage policy a vendor_direct connection only as the first candidate, CIS slice S5's rule); a US wire id for text
+    (`inference_geo`, root ADR 0009 d10); then the connection share and no open circuit (`llm_breaker`). Never raises."""
     now = _wall_clock() if now is None else now
     plan = Plan()
     candidates: list[Deployment] = []
-    for d in model_deployments(model, route.account_route):
+    for d in inference_geo.in_us(model, model_deployments(model, route.account_route), plan.notes):
         where = f"{model.key}@{d.connection_key}"
         if not d.enabled or not d.connection_enabled:
             plan.notes.append(f"{where}: disabled")

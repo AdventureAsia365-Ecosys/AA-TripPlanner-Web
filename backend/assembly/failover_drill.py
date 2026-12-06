@@ -21,9 +21,18 @@ tripplanner, ``quality_signal`` ``aa1280`` = step, expected hop, switched-off co
 stops when this invoke's billed spend plus the request's estimate would pass ``stop_usd``; the gateway's own caps (the
 daily app cap, the connection shares) apply as for any call.
 
-Verdict per request: ``pass`` the expected hop answered; ``moved`` another hop answered; ``refused`` the expected hop
-refused (an access / quota refusal: the hop the next step drills past); ``fail`` anything else. The op answers ``ok``
-when no request failed or moved and the last step passed.
+Verdict per request: ``pass`` the expected hop answered; ``refused`` every attempt on the expected hop was an access /
+quota refusal, whether or not a later hop then answered in the same request (acc3 refusing and acc1 answering is the
+case AA-1280 exists for; the next step drills past that hop); ``moved`` another hop answered after the expected hop
+failed some other way or was never tried; ``fail`` nothing answered for another reason. The op answers ``ok`` when no
+request failed or moved and the last step passed.
+
+One usable hop (the others left out now: an open circuit after acc3's refusals, a used-up share, no credentials) is
+not a blocker: the run drills that hop alone and the hops left out stay listed in ``not_drilled``, so the three-app
+report still has TripPlanner's answer with the reason the earlier hops were skipped.
+
+Every hop runs TripPlanner's US rule (``backend/shared/inference_geo``): a ``global.`` profile is called as its ``us.``
+twin, so the drill also proves the US profiles answer on acc1.
 """
 from __future__ import annotations
 
@@ -107,12 +116,13 @@ def call_estimate(model: Any) -> float:
 
 
 def verdict(step: Step, answered: Optional[str], failed: list) -> str:
-    if answered is not None:
-        return "pass" if answered == step.connection_key else "moved"
+    """pass / refused / moved / fail of one request (module docstring). ``failed`` = the failed attempts only."""
+    if answered == step.connection_key:
+        return "pass"
     mine = [c for c in failed if c.account == step.connection_key]
     if mine and all(getattr(c, "status", None) == REFUSED for c in mine):
         return REFUSED
-    return "fail"
+    return "fail" if answered is None else "moved"
 
 
 def overall(rows: list) -> bool:
@@ -160,8 +170,6 @@ async def _blockers(conn: Any, r: dict) -> list:
     out = []
     if r["model"] is None or not r["steps"]:
         out.append("no hop to drill (" + "; ".join(r["notes"]) + ")")
-    elif len(r["steps"]) < 2:
-        out.append(f"{r['model'].key} has one usable hop: nothing to fail over to")
     budget = await llm_gateway.budget_status(conn, STAGE)
     if budget.get("exhausted"):
         out.append(f"a spend cap or the spend read refuses ({budget.get('reason')})")
