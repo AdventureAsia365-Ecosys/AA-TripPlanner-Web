@@ -15,6 +15,8 @@ const FILES = [
   "app/not-found.tsx",
   "app/tours/[slug]/page.tsx",
   "components/site/TourDetailView.tsx",
+  "components/site/TourBody.tsx",
+  "components/site/AgencyTourView.tsx",
   "components/site/PreviewBanner.tsx",
   "app/preview/tours/[token]/not-found.tsx",
   "components/site/LegalPage.tsx",

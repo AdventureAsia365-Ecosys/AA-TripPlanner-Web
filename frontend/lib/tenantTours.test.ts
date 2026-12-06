@@ -1,8 +1,10 @@
 // AA-1094: the tenant's tour list and tour pages (lib/tenantTours.ts). Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  itineraryParagraphs,
+  itineraryDays,
+  tenantTourDetail,
   tenantTextMark,
   tenantPlanHref,
   tenantPlanPathFromPath,
@@ -70,12 +72,32 @@ test("plan this trip stays on the tenant's planner", () => {
   assert.equal(ask.get("ask"), "1");
 });
 
-test("the itinerary text splits into paragraphs on blank lines", () => {
-  assert.deepEqual(itineraryParagraphs("Day 1 — Arrive\nRest.\n\n  \nDay 2 — Walk\nUp."), [
-    "Day 1 — Arrive\nRest.",
-    "Day 2 — Walk\nUp.",
-  ]);
-  assert.deepEqual(itineraryParagraphs(null), []);
+// AA-1344 (S300 UI audit C5): the agency's own "Day N" blocks become the timeline's days; any other text stays one block.
+test("an itinerary written as Day N blocks becomes days; other text is not split", () => {
+  const days = itineraryDays("Two invented weeks.\nDay 1 — Arrive in Pellmar\nRest.\n\nDay 2: Lake Orvin walk\nUp the ridge.\nDay 3\nHome.");
+  assert.deepEqual(days.map((d) => [d.day_number, d.title]), [[1, "Arrive in Pellmar"], [2, "Lake Orvin walk"], [3, "Day 3"]]);
+  assert.equal(days[0].body, "Two invented weeks.\n\nRest.");
+  assert.equal(days[1].body, "Up the ridge.");
+  assert.deepEqual(itineraryDays("We start in Pellmar and walk for a week."), []);
+  assert.deepEqual(itineraryDays("Day 1 — Only one marker\nText."), [], "one marker is not a timeline");
+  assert.deepEqual(itineraryDays("Day 2 — Out\nx\nDay 1 — of order\ny"), [], "markers out of order are not split");
+  assert.deepEqual(itineraryDays("The day 1 rule\nDaylight walks"), []);
+  assert.deepEqual(itineraryDays(null), []);
+});
+
+test("the agency tour takes the AA tour page's shape with nothing AA-only", () => {
+  const d = tenantTourDetail({
+    contract: "catalog.tenant_tour", version: 1, tenant: { slug: "quillmere-voyages", name: "Quillmere Voyages" },
+    source_system: "cis", source_id: "s", tour_id: "t", slug: "invented-ridge-veloria-5f1e0c2a", title: "Invented Ridge",
+    subtitle: null, summary: "An invented week.", highlights: ["Invented lake"], seo_title: null, seo_meta: null,
+    itinerary_text: "Day 1 — A\nx\nDay 2 — B\ny", country: "Veloria", country_slug: "veloria", duration_raw: "2 days",
+    duration_days: 2, best_time_to_go: null, cover_url: null, cover_source: null, cover_place: null, photo_count: 1,
+    content_hash: "h", photos: [{ photo_id: "p", place_label: null, width: null, height: null, url: "https://photos.invalid/p.png", url_small: null }],
+  });
+  assert.equal(d.days.length, 2);
+  assert.equal(d.from_price, null);
+  assert.deepEqual([d.activities, d.inclusions, d.exclusions, d.places], [[], null, null, []]);
+  assert.equal(d.photos[0].position, 1);
 });
 
 test("the tenant text mark says AI, when, and whether the agency edited it", () => {
@@ -102,4 +124,22 @@ test("AA-1115: an agency page's 404 offers the agency's planner, on our host and
   // the agency's own domain: the unprefixed paths (a reserved first segment is never a slug)
   for (const own of ["/plan/shared", "/privacy", "/terms"]) assert.equal(tenantPlanPathFromPath(own), "/plan", own);
   for (const odd of ["", null, undefined, "/", "/Bad Slug/tours/x"]) assert.equal(tenantPlanPathFromPath(odd), "/plan");
+});
+
+// AA-1344 (S300 UI audit C5): the agency tour page is the AA tour page's body (no one-off layout, no invalid <dl>).
+test("the agency tour page renders the shared tour body with the agency's card, bar, mark and legal links", () => {
+  const read = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+  const page = read("app/[tenant]/tours/[tour]/page.tsx");
+  assert.match(page, /<AgencyTourView t=\{tenantTourDetail\(t\)\} agency=\{agency\} \/>/);
+  assert.doesNotMatch(page, /<dl className/, "the facts come from the shared body's valid <dl>");
+  const view = read("components/site/AgencyTourView.tsx");
+  assert.match(view, /<TourBody\b/);
+  assert.match(view, /<AgencyFromPrice slug=\{agency\.slug\} sourceId=\{t\.source_id\} agency=\{agency\.name\} onRequest \/>/);
+  assert.match(view, /<TripActionsBar plan=\{agency\.planHref\} ask=\{agency\.askHref\} askLabel=\{`Ask \$\{agency\.name\}`\} \/>/);
+  assert.match(view, /termsAi=\{agency\.legal\.termsAi\}/);
+  // The shared body's facts list holds only dt / dd in each group (axe definition-list / dlitem).
+  const body = read("components/site/TourBody.tsx");
+  assert.match(body, /<dt className="col-start-2 row-start-1/);
+  assert.match(body, /<dd aria-hidden className="col-start-1 row-span-2/);
+  assert.match(read("components/site/TourDetailView.tsx"), /<TourBody\b/);
 });

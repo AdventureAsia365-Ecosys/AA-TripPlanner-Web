@@ -168,3 +168,36 @@ export function budgetLabel(value: string, lang: Lang = "en"): string {
   const key = `budget_${value}` as `budget_${(typeof BUDGET_BANDS)[number]["value"]}`;
   return translator(LEAD, lang)(key);
 }
+
+// AA-1344 (S300 UI audit C2): every field the form (or the Lambda's 422 `fields`) can flag, in the form's order, with
+// the message key of its error text. The form shows that text under the field (aria-describedby), marks the field
+// aria-invalid, and on a refused send moves the focus to the first one in this order. `consent` is the form's own.
+export const LEAD_FIELDS = [
+  ["name", "errName"],
+  ["email", "errEmail"],
+  ["phone", "errPhone"],
+  ["adults", "errAdults"],
+  ["child_ages", "errChildAges"],
+  ["start_date", "errStartDate"],
+  ["budget_band", "errBudget"],
+  ["message", "errMessage"],
+  ["consent", "errConsent"],
+] as const;
+export type LeadField = (typeof LEAD_FIELDS)[number][0];
+export type LeadErrorKey = (typeof LEAD_FIELDS)[number][1];
+
+/** The fields to flag, in the form's order (unknown names from the Lambda dropped, each once). */
+export function orderedLeadErrors(fields: readonly string[]): LeadField[] {
+  const set = new Set(fields);
+  return LEAD_FIELDS.map(([f]) => f).filter((f) => set.has(f));
+}
+
+/** The message key of a field's error text. */
+export function leadErrorKey(field: LeadField): LeadErrorKey {
+  return (LEAD_FIELDS.find(([f]) => f === field) as (typeof LEAD_FIELDS)[number])[1];
+}
+
+/** Every error of the form as typed, consent included (what a send attempt flags). */
+export function leadSendErrors(f: LeadForm): LeadField[] {
+  return orderedLeadErrors([...leadFormErrors(f), ...(f.consent ? [] : ["consent"])]);
+}

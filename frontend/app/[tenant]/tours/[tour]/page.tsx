@@ -10,18 +10,20 @@
 // An unknown or unserved slug, a tour the agency did not make its own, or one AA no longer serves is the 404 page; a
 // lookup that cannot answer throws to app/[tenant]/error.tsx (retryable). An older tour slug (a title change) answers
 // 308 to the current one, as the AA tour pages do.
+// AA-1344 (S300 UI audit C5): the body is the AA tour page's own (components/site/TourBody.tsx through AgencyTourView):
+// gallery, facts (a valid <dl>), day-by-day timeline (the agency's "Day N" blocks), "Make it yours" card with the
+// agency's from-price or "Price on request", a sticky bar on a phone, the agency's legal links. Was a thinner one-off
+// layout with an invalid <dl> and the itinerary as one wall of text.
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import Header from "@/components/Header";
-import LcpImage from "@/components/site/LcpImage";
-import AgencyFromPrice from "@/components/site/AgencyFromPrice";
+import AgencyTourView from "@/components/site/AgencyTourView";
 import { getTenantTour } from "@/lib/catalog";
-import { clip, daysText } from "@/lib/text";
+import { clip } from "@/lib/text";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
-import { itineraryParagraphs, tenantPlanHref, tenantTextMark, tenantTourPath } from "@/lib/tenantTours";
+import { tenantPlanHref, tenantTextMark, tenantTourDetail, tenantTourPath } from "@/lib/tenantTours";
 import { legalPaths } from "@/lib/legal";
 import { agencyBrandCss } from "@/lib/tenantBrand";
-import { AiNotice, ButtonLink, Icon } from "@/ui";
 
 type Props = { params: Promise<{ tenant: string; tour: string }> };
 
@@ -59,140 +61,21 @@ export default async function TenantTourPage({ params }: Props) {
   const { site, t } = found;
   if (t.slug !== tour) permanentRedirect(`/${site.slug}/tours/${t.slug}`);
   const brand = agencyBrandCss(site);
-  const mark = tenantTextMark(t.ai);
-  const days = daysText(t.duration_days, t.duration_raw);
-  const facts = [
-    days && { icon: "calendar", label: "Duration", value: days },
-    t.country && { icon: "pin", label: "Country", value: t.country },
-    t.best_time_to_go && { icon: "sun", label: "Best time to go", value: t.best_time_to_go },
-  ].filter(Boolean) as { icon: string; label: string; value: string }[];
-  const paragraphs = itineraryParagraphs(t.itinerary_text);
-  const planHref = tenantPlanHref(site.slug, t);
-  const askHref = tenantPlanHref(site.slug, t, true);
   const legal = legalPaths(site.slug);
+  const agency = {
+    slug: site.slug,
+    name: site.name,
+    planHref: tenantPlanHref(site.slug, t),
+    askHref: tenantPlanHref(site.slug, t, true),
+    legal: { links: legal.links, termsAi: legal.termsAi },
+    textMark: tenantTextMark(t.ai),
+  };
 
   return (
     <div className="min-h-screen bg-k-bg text-k-ink" data-testid="tenant-tour-page">
       {brand && <style data-testid="tenant-brand">{brand}</style>}
       <Header agency={{ slug: site.slug, name: site.name }} />
-      <main className="mx-auto max-w-[880px] px-4 pb-24 pt-6 md:px-6 md:pt-10">
-        <a href={`/${site.slug}/plan`} className="aa-focus inline-flex items-center gap-1 text-small text-k-muted hover:text-k-accent-deep">
-          <Icon name="chevron-left" className="h-4 w-4" />
-          Back to the planner
-        </a>
-
-        {t.cover_url && (
-          <LcpImage
-            src={t.cover_url}
-            alt={t.cover_source === "tour" ? t.title : `${t.cover_place ?? t.country ?? "Destination"} (destination photo)`}
-            fetchPriority="high"
-            className="mt-5 aspect-[16/9] w-full rounded-panel object-cover"
-          />
-        )}
-
-        <h1 className="mt-6 text-h1 text-k-ink" data-testid="tenant-tour-title">
-          {t.title}
-        </h1>
-        {t.subtitle && <p className="mt-2 text-lead text-k-body">{t.subtitle}</p>}
-
-        {facts.length > 0 && (
-          <dl className="mt-5 grid gap-3 sm:grid-cols-3">
-            {facts.map((f) => (
-              <div key={f.label} className="flex items-start gap-2 rounded-panel border border-k-line bg-k-card p-3">
-                <Icon name={f.icon} className="mt-0.5 h-4 w-4 shrink-0 text-k-accent-deep" />
-                <div className="min-w-0">
-                  <dt className="text-caption text-k-muted">{f.label}</dt>
-                  <dd className="text-small font-semibold text-k-ink">{f.value}</dd>
-                </div>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        <section
-          aria-labelledby="make-it-yours"
-          className="mt-6 rounded-panel border border-k-line bg-k-card p-4 md:p-5"
-          data-testid="tenant-tour-cta-top"
-        >
-          <h2 id="make-it-yours" className="text-h3 text-k-ink">
-            Make it yours
-          </h2>
-          <p className="mt-1 max-w-[60ch] text-small text-k-muted">
-            Start from this itinerary on the map, change what you like, and {site.name} confirms every detail and price
-            in your quote.
-          </p>
-          <AgencyFromPrice slug={site.slug} sourceId={t.source_id} agency={site.name} />
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <ButtonLink href={planHref} variant="primary" size="lg">
-              <Icon name="route" className="h-4 w-4" /> Customise this trip
-            </ButtonLink>
-            <ButtonLink href={askHref} variant="secondary" size="lg">
-              <Icon name="chat" className="h-4 w-4" /> Ask {site.name}
-            </ButtonLink>
-          </div>
-        </section>
-
-        {t.summary && (
-          <p className="mt-6 max-w-[72ch] text-body text-k-body" {...mark}>
-            {t.summary}
-          </p>
-        )}
-
-        {t.highlights.length > 0 && (
-          <section className="mt-8" aria-labelledby="highlights" {...mark}>
-            <h2 id="highlights" className="text-h3 text-k-ink">
-              Highlights
-            </h2>
-            <ul className="mt-3 space-y-2">
-              {t.highlights.map((h, i) => (
-                <li key={i} className="flex gap-2 text-body text-k-body">
-                  <Icon name="check" className="mt-1 h-4 w-4 shrink-0 text-k-accent-deep" />
-                  <span>{h}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {paragraphs.length > 0 && (
-          <section className="mt-8" aria-labelledby="itinerary" {...mark}>
-            <h2 id="itinerary" className="text-h3 text-k-ink">
-              The itinerary
-            </h2>
-            {paragraphs.map((p, i) => (
-              <p key={i} className="mt-3 max-w-[72ch] whitespace-pre-line text-body text-k-body">
-                {p}
-              </p>
-            ))}
-          </section>
-        )}
-
-        <AiNotice className="mt-6 max-w-[72ch]" testId="tenant-tour-ai-notice" termsHref={legal.termsAi} />
-
-        <div className="mt-10 flex flex-wrap items-center gap-3 border-t border-k-line pt-6">
-          <ButtonLink href={planHref} variant="primary" size="lg" data-testid="tenant-tour-plan">
-            Plan this trip
-          </ButtonLink>
-          <p className="text-small text-k-muted">{site.name} confirms every detail and price in your quote.</p>
-        </div>
-
-        <footer className="mt-10 border-t border-k-line pt-4 text-caption text-k-muted" data-testid="tenant-tour-legal">
-          <ul className="flex flex-wrap gap-4">
-            {legal.links.map((l) => (
-              <li key={l.href}>
-                <a href={l.href} className="aa-focus underline-offset-2 hover:text-k-ink hover:underline">
-                  {l.label}
-                </a>
-              </li>
-            ))}
-            <li>
-              <a href={legal.termsAi} className="aa-focus underline-offset-2 hover:text-k-ink hover:underline">
-                Use of AI
-              </a>
-            </li>
-          </ul>
-        </footer>
-      </main>
+      <AgencyTourView t={tenantTourDetail(t)} agency={agency} />
     </div>
   );
 }

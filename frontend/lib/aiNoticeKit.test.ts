@@ -47,7 +47,7 @@ test("ui/AiNotice renders the core sentence as a note (never its own copy of the
 });
 
 test("the notice shows on the tour page, in the planner narration and in the site footer", () => {
-  const tour = src("components/site/TourDetailView.tsx");   // AA-1181 b: the tour page body
+  const tour = src("components/site/TourBody.tsx");   // AA-1181 b / AA-1344: the tour page body
   const notice = tour.indexOf('<AiNotice className="mt-5 max-w-[72ch]" testId="tour-ai-notice"');
   assert.ok(notice > tour.indexOf('id="itinerary-days"'), "under the day-by-day timeline");
   assert.ok(notice < tour.indexOf('aria-labelledby="route-map"'), "inside the itinerary section");
@@ -125,8 +125,12 @@ test("AA-1040: catalog tour text blocks carry the machine mark, never the whole 
     "2026-10-05T03:00:00+00:00");
   assert.equal(tourTextMark({ updated_at: null, published_at: "2026-09-01T03:00:00+00:00" })["data-ai-generated-at"],
     "2026-09-01T03:00:00+00:00");
-  const page = src("components/site/TourDetailView.tsx");
+  // AA-1344: the body (components/site/TourBody.tsx) marks the blocks with the page's mark (AA's tourTextMark, or the
+  // agency's tenantTextMark on an agency tour page).
+  const page = src("components/site/TourBody.tsx");
   // summary, highlights, legacy itinerary text and each day body: four marked blocks, no page-level meta tag
   assert.equal((page.match(/\{\.\.\.aiMark\}/g) ?? []).length, 4);
   assert.doesNotMatch(page, /name="ai-generated"/);
+  assert.match(src("components/site/TourDetailView.tsx"), /const aiMark = tourTextMark\(t\);/);
+  assert.match(src("components/site/AgencyTourView.tsx"), /aiMark=\{agency\.textMark\}/);
 });

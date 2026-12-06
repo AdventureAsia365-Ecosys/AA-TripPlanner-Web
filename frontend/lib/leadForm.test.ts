@@ -124,3 +124,35 @@ test("review repro: an e-mail lower-casing lengthens is caught in the form (chec
   }
   assert.deepEqual(leadFormErrors({ ...FILLED, email: "\u0130\u0130@Example.Invalid" }), []);
 });
+
+// AA-1344 (S300 UI audit C2): real labels and error texts a screen reader reads with the field.
+test("errors are flagged in the form's order, each with its own text in both languages", async () => {
+  const { leadSendErrors, orderedLeadErrors, leadErrorKey, LEAD_FIELDS, EMPTY_LEAD: empty } = await import("./leadForm.ts");
+  const { LEAD, translator } = await import("./planner.messages.ts");
+  assert.deepEqual(leadSendErrors(empty), ["name", "email", "consent"]);
+  assert.deepEqual(leadSendErrors({ ...empty, name: "Ilse Marrow", email: "ilse@example.test", consent: true }), []);
+  assert.deepEqual(leadSendErrors({ ...empty, name: "Ilse", email: "x", phone: "0901", consent: true }), ["email", "phone"]);
+  assert.deepEqual(orderedLeadErrors(["message", "unknown", "name", "name"]), ["name", "message"]);
+  for (const lang of ["en", "vi"] as const) {
+    const t = translator(LEAD, lang);
+    for (const [f] of LEAD_FIELDS) {
+      const text = t(leadErrorKey(f));
+      assert.ok(text.length > 10 && !/AA-\d+/.test(text), `${lang} ${f}`);
+    }
+    assert.ok(t("errSummary", 2).includes("2"));
+  }
+});
+
+test("the lead form has visible labels, aria-invalid + aria-describedby errors and a focus move on a refused send", () => {
+  const form = readFileSync(new URL("../components/LeadForm.tsx", import.meta.url), "utf8");
+  assert.match(form, /<label htmlFor=\{id\} className=\{LABEL\}>/);
+  assert.match(form, /"aria-invalid": Boolean\(error\), "aria-describedby": describedBy/);
+  assert.match(form, /<p id=\{`\$\{id\}-error`\}/);
+  assert.match(form, /role="alert" aria-live="assertive" data-testid="lead-error-summary"/);
+  assert.match(form, /focusFirst\(typed\);/);
+  // No placeholder stands in for a label any more (the name, e-mail and phone fields have none).
+  assert.doesNotMatch(form, /placeholder=\{t\("fullName"\)\}|placeholder=\{t\("email"\)\}|placeholder=\{t\("phoneHint"\)\}/);
+  // The send button is not disabled for a missing answer: a send attempt flags it instead.
+  assert.match(form, /disabled=\{busy\}/);
+  assert.doesNotMatch(form, /text-\[11px\]/, "no 11 px text in the form");
+});
