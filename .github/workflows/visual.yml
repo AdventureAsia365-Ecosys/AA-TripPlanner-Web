@@ -4,7 +4,8 @@ name: Visual
 # pages of TripPlanner (e2e/visual/pages.ts: every app route, guard G16 in frontend/lib/visualPages.test.ts) at
 # 1440 x 900 and 390 x 844, light and dark, on a deployment:
 #   - no page-level horizontal overflow, no console error / page error, no failed same-origin request;
-#   - a full-page PNG per page x viewport x theme.
+#   - a full-page PNG per page x viewport x theme;
+#   - AA-1201: axe (WCAG A / AA, serious + critical) against e2e/visual/axe-baseline.json, which only shrinks.
 # Artifact `visual-tripplanner-<target>-<run id>`: the PNGs + report.json (14 days). The job summary has one table
 # (page x 4 cells).
 #
@@ -123,6 +124,17 @@ jobs:
           [ -n "$GREP" ] && ARGS+=(--grep "$GREP")
           npx playwright test "${ARGS[@]}"
 
+      # AA-1201 scope 4: the axe records of the captures (every page x viewport x theme; e2e/visual/visual.spec.ts)
+      # against e2e/visual/axe-baseline.json, the kit core ratchet (frontend/ui/core/axe-gate.mjs, the same file as CIS).
+      # A serious / critical WCAG A / AA finding the baseline does not hold turns this run red; --strict: so does a
+      # finding on a page the baseline does not list yet (a new page seeds its entry with `axe-gate.mjs update` in its
+      # own PR). Report-only like the captures: the deploy's verdict does not wait on this workflow (fix forward).
+      - name: Accessibility gate (axe)
+        if: always() && steps.reach.outputs.ok == 'true'
+        run: >-
+          node ../../frontend/ui/core/axe-gate.mjs check --baseline axe-baseline.json --results results/a11y
+          --summary "$GITHUB_STEP_SUMMARY" --strict
+
       # AA-1041 (R7 slice 1): the planner interactions (reorder by keyboard and touch at 390, map / list sync, stop
       # photos and icons, kit error state, share view). Every /api/* answer is mocked by the spec: it writes no trip and
       # reads no catalog row; only the map is real (the deployment's Mapbox token). Report-only like the captures.
@@ -156,5 +168,6 @@ jobs:
             e2e/visual/results/shots/*.png
             e2e/visual/results/report.json
             e2e/visual/results/journey-*.json
+            e2e/visual/results/a11y/*.json
           if-no-files-found: warn
           retention-days: 14

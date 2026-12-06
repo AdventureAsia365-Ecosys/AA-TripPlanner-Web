@@ -15,9 +15,15 @@
 // prunes it and fails when it is stale or grows (check-kit-copy.mjs --suppressions).
 // AA-1217 (S300 UI audit M11): the staged rule 11 `no-native-dialog` (no browser confirm() / alert() / prompt()) is on
 // too; TripPlanner has no such call, so nothing is frozen for it.
+// AA-1201 (S306): the staged scale rules 12 `no-raw-font-size` and 13 `no-raw-spacing` (SCALE_RULES) are on too: a raw
+// font size or spacing length (`text-[13px]`, `p-[10px]`, `fontSize: 13`) is refused in new code; TripPlanner reads its
+// fluid type scale through the Tailwind token classes (text-display / h1 / h2 / h3 / lead / body / small / caption,
+// tailwind.config.ts) and Tailwind's 4 px spacing scale. The uses that existed when the rules were switched on are
+// frozen in eslint-suppressions.json and only shrink; CI's "Suppressions do not grow" lets a rule this change switches
+// on start its baseline once (scripts/kit-new-rules.mjs).
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
-import { NATIVE_DIALOG_RULES, kitConfig } from "./ui/core/eslint-kit.mjs";
+import { NATIVE_DIALOG_RULES, SCALE_RULES, kitConfig } from "./ui/core/eslint-kit.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -33,6 +39,7 @@ const eslintConfig = defineConfig([
       "aa-kit/no-hand-styled-button": "off",
       "aa-kit/no-legacy-kit": "off",
       ...NATIVE_DIALOG_RULES,
+      ...SCALE_RULES,
     },
   }),
 ]);
