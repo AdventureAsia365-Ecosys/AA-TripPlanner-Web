@@ -37,6 +37,7 @@ const FILES = [
   "components/site/RevealObserver.tsx",
   "components/site/RibbonControl.tsx",
   "components/site/SectionTitle.tsx",
+  "components/site/CountryTourList.tsx",
   "components/site/SiteFooter.tsx",
   "components/site/SiteHeader.tsx",
   "components/site/TourCard.tsx",

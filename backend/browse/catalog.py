@@ -799,6 +799,25 @@ def aggregate_places(rows: Iterable[Any], limit: int = TOP_PLACES_PER_COUNTRY) -
     return out[:limit]
 
 
+def tour_facets(card: dict, place_rows: Iterable[Any]) -> dict:
+    """AA-1342: the filter facts of one tour of a country page's full list (no extra read).
+
+    `activity_types`: the place activity types of its days (catalog.v_tour_place rows the page already read), most
+    frequent first then by name; `months`: the travel months its best_time_to_go names (months_from_text), sorted, or
+    None when it names no month (the list then keeps the tour under every month: unknown is not "wrong season")."""
+    acts: dict[str, int] = {}
+    for r in place_rows:
+        if r["tour_id"] != card["tour_id"]:
+            continue
+        for a in r["activity_types"] or []:
+            acts[a] = acts.get(a, 0) + 1
+    months = months_from_text(card.get("best_time_to_go"))
+    return {
+        "activity_types": [a for a, _ in sorted(acts.items(), key=lambda kv: (-kv[1], kv[0]))],
+        "months": sorted(months) if months else None,
+    }
+
+
 async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     """Country page data: stats, top tours, place highlights with lat/lng, photos.
 
@@ -843,8 +862,16 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     # Hero: a tour's own cover, else the first place photo of the gallery (taken before the
     # listed tours get their destination fallbacks, so a tour photo always wins).
     hero = next((c["cover_url"] for c in cards if c["cover_url"]), None) or (photos[0]["url"] if photos else None)
+    # AA-1342: every tour of the country (the page lists, filters and pages them all; the S300 audit found 12 of 81
+    # shown), each with its filter facts. Same reads as before: the cover fallback now runs over the whole list with
+    # the place rows already read (one destination-cover read for more ids), and `tours` stays the featured first page.
+    by_tour: dict[str, list] = {}
+    for r in place_rows:
+        by_tour.setdefault(r["tour_id"], []).append(r)
+    await fill_fallback_covers(cards, pool=pool, place_rows=place_rows)
+    for c in cards:
+        c.update(tour_facets(c, by_tour.get(c["tour_id"], [])))
     top = cards[:TOP_TOURS_PER_COUNTRY]
-    await fill_fallback_covers(top, pool=pool, place_rows=place_rows)
     return {
         "country": name,
         "slug": cslug,
@@ -854,6 +881,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
         "top_activities": [a for a, _ in sorted(acts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
         "cover_url": hero,
         "tours": top,
+        "tour_list": cards,
         "places": places,
         "photos": photos,
     }
