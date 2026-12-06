@@ -13,7 +13,7 @@ import type { CatalogPhoto, TourDetail } from "@/lib/catalogTypes";
 import { resolveHeroPhoto, type HeroPhoto } from "@/lib/photoResolve";
 import { RIBBON_MIN_ANIMATED, uniqueRibbonItems, type RibbonItem } from "@/lib/photos";
 import { cvSize } from "@/lib/contentVisibility";
-import { coverAlt, daysText, splitLines, titleCase } from "@/lib/text";
+import { coverAlt, coverPlaceLabel, daysText, listItems, titleCase } from "@/lib/text";
 import { routeLines, routePoints } from "@/lib/tourMap";
 import { AiNotice, Badge, ButtonLink, Icon } from "@/ui";
 
@@ -63,7 +63,7 @@ function Gallery({
   if (photos.length === 0) {
     // No tour photo: the API may send a destination photo instead (cover_source), captioned so it never reads as a
     // picture of this tour. No photo at all: the page's no-photo tile (`noPhoto`), never the camera icon.
-    const fallback = t.cover_url && t.cover_source !== "tour" && t.cover_place;
+    const fallback = t.cover_url ? coverPlaceLabel(t) : null;
     return (
       <div className="mx-auto max-w-page md:px-gutter">
         <HeroPreconnect hero={hero} />
@@ -76,7 +76,7 @@ function Gallery({
           )}
           {hero && fallback && (
             <figcaption className="absolute bottom-3 left-3 max-w-[calc(100%-24px)] truncate rounded-pill bg-k-scrim px-3 py-1 text-caption text-white">
-              Destination photo · {t.cover_place}
+              Destination photo · {fallback}
             </figcaption>
           )}
         </figure>
@@ -223,8 +223,9 @@ export default async function TourPage({
   const points = routePoints(t);
   // AA-847 slice 6d: rivers, roads and trails of the tour, drawn as lines (never pins)
   const lines = routeLines(t);
-  const inclusions = splitLines(t.inclusions);
-  const exclusions = splitLines(t.exclusions);
+  // AA-1345: the source's own "Included:" / "Excluded:" heading lines are not items (lib/text.ts listItems).
+  const inclusions = listItems(t.inclusions, "included");
+  const exclusions = listItems(t.exclusions, "excluded");
   const days = daysText(t.duration_days, t.duration_raw);
   const placeCount = new Set([...points.map((p) => p.name), ...lines.map((l) => l.name ?? "")].filter(Boolean)).size;
   const facts = [

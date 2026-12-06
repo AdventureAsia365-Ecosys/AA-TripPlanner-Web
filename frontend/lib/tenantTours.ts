@@ -160,6 +160,7 @@ export function tenantTourDetail(t: TenantTourDetail): TourDetail {
     cover_url: t.cover_url,
     cover_source: t.cover_source,
     cover_place: t.cover_place,
+    cover_country: t.cover_country ?? null,
     photo_count: t.photo_count,
     published_at: null,
     updated_at: null,

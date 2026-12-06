@@ -165,8 +165,9 @@ COUNTRY_PLACES_SQL = """
     WHERE p.tour_id = ANY($1::uuid[]) AND p.destination_id IS NOT NULL
 """
 
+# `country` (AA-1345): the place's own country, so a fallback cover of a place across the border is captioned with it.
 DESTINATION_COVERS_SQL = """
-    SELECT destination_id::text AS destination_id, cover_photo_path, photo_count, precision, shape_lo
+    SELECT destination_id::text AS destination_id, cover_photo_path, photo_count, precision, shape_lo, country
     FROM catalog.v_destination WHERE destination_id = ANY($1::uuid[])
 """
 
@@ -222,7 +223,8 @@ async def fetch_place_read(pool: Any, sql: str, *args: Any) -> list:
 # own (matched by name / tour, not by coordinates), and a merged row names the same place as its keeper. Dropping them
 # would only remove country covers. It must never select lat / lng (tests/test_places_source.py guards it).
 COUNTRY_COVERS_SQL = """
-    SELECT lower(d.country) AS country_key, d.name, d.cover_photo_path
+    SELECT lower(d.country) AS country_key, d.name, d.cover_photo_path, d.destination_id::text AS destination_id,
+           d.country
     FROM catalog.v_destination d
     WHERE lower(d.country) = ANY($1::text[]) AND d.cover_photo_path IS NOT NULL
     ORDER BY lower(d.country), d.photo_count DESC, d.name
@@ -345,6 +347,7 @@ def _card(r: Any) -> dict:
         # (fill_fallback_covers), named by cover_place. None = no photo at all.
         "cover_source": "tour" if r["cover_photo_path"] else None,
         "cover_place": None,
+        "cover_country": None,
         "photo_count": r["photo_count"] or 0,
         "lifecycle_stage": r["lifecycle_stage"],
         "published_at": _iso(r["published_at"]),
@@ -418,79 +421,7 @@ def parse_list_query(query: dict) -> dict:
     }
 
 
-# --- cover fallback ---------------------------------------------------------------------------
-
-def main_destinations(rows: Iterable[Any]) -> dict[str, list[tuple[str, Optional[str]]]]:
-    """Per tour, its destinations ranked as the "main" one first: most itinerary days there, then
-    the earliest day (a place with no day number last), then the name. -> {tour_id: [(id, name)]}"""
-    by: dict[str, dict[str, dict]] = {}
-    for r in rows:
-        d = by.setdefault(r["tour_id"], {}).setdefault(
-            r["destination_id"], {"name": r["destination_name"], "days": set(), "first": None})
-        n = r["day_number"]
-        if n is not None:
-            d["days"].add(n)
-            d["first"] = n if d["first"] is None else min(d["first"], n)
-    out: dict[str, list[tuple[str, Optional[str]]]] = {}
-    for tid, dests in by.items():
-        ranked = sorted(dests.items(), key=lambda kv: (
-            -len(kv[1]["days"]), kv[1]["first"] if kv[1]["first"] is not None else 10_000,
-            kv[1]["name"] or ""))
-        out[tid] = [(did, d["name"]) for did, d in ranked]
-    return out
-
-
-async def fill_fallback_covers(items: list[dict], *, pool: Any,
-                               place_rows: Optional[Iterable[Any]] = None) -> None:
-    """Give tours without their own cover a destination photo, in place (AA-812 D4/D5).
-
-    Order: the cover of the tour's main destination (catalog.v_tour_place -> v_destination), else
-    the best-covered destination of the tour's country (v_destination.country, case-insensitive). Sets
-    cover_url (+ cover_url_small when the item has it), cover_source ("destination" | "country")
-    and cover_place (the destination's name), so the page labels it a destination photo and never
-    presents it as a photo of the tour. Items that already have a cover are not touched; when no
-    place photo exists the item keeps cover_url None (the placeholder).
-
-    `place_rows`: v_tour_place rows the caller already read for these tours (tour_id, destination_id,
-    destination_name, day_number; destination_id never NULL, as TOUR_DESTINATIONS_SQL returns them). Given,
-    the places are not read again (S257: the destination page reads v_tour_place once)."""
-    missing = [it for it in items if not it.get("cover_url")]
-    if not missing:
-        return
-
-    def put(it: dict, path: str, source: str, place: Optional[str]) -> None:
-        it["cover_url"] = photo_url(path, "large")
-        if "cover_url_small" in it:
-            it["cover_url_small"] = photo_url(path, "small")
-        it["cover_source"] = source
-        it["cover_place"] = place
-
-    ids_missing = [it["tour_id"] for it in missing]
-    if place_rows is None:
-        rows: Iterable[Any] = await fetch_place_read(pool, TOUR_DESTINATIONS_SQL, ids_missing)
-    else:
-        wanted = set(ids_missing)
-        rows = [r for r in place_rows if r["tour_id"] in wanted and r["destination_id"]]
-    ranked = main_destinations(rows)
-    ids = sorted({did for dests in ranked.values() for did, _ in dests})
-    covers = ({r["destination_id"]: r["cover_photo_path"]
-               for r in await pool.fetch(DESTINATION_COVERS_SQL, ids) if r["cover_photo_path"]}
-              if ids else {})
-    for it in missing:
-        hit = next(((did, name) for did, name in ranked.get(it["tour_id"], []) if did in covers), None)
-        if hit:
-            put(it, covers[hit[0]], "destination", hit[1])
-
-    countries = sorted({it["country"].lower() for it in missing if not it.get("cover_url") and it.get("country")})
-    if not countries:
-        return
-    best: dict[str, Any] = {}
-    for r in await pool.fetch(COUNTRY_COVERS_SQL, countries):
-        best.setdefault(r["country_key"], r)  # rows come best first per country
-    for it in missing:
-        r = None if it.get("cover_url") else best.get((it.get("country") or "").lower())
-        if r:
-            put(it, r["cover_photo_path"], "country", r["name"])
+# --- cover fallback: backend/browse/covers.py (AA-1345), re-exported below for the callers and tests -------------
 
 
 # --- resources --------------------------------------------------------------------------------
@@ -586,6 +517,7 @@ async def tour_detail(slug: str, *, pool: Any) -> Optional[dict]:
         "cover_url": photo_url(t["cover_photo_path"], "large"),
         "cover_source": "tour" if t["cover_photo_path"] else None,
         "cover_place": None,
+        "cover_country": None,
         "photo_count": t["photo_count"] or 0,
         "published_at": _iso(t["published_at"]),
         "updated_at": _iso(t["updated_at"]),
@@ -813,3 +745,7 @@ async def sitemap(*, pool: Any) -> dict:
         "tours": [{"slug": r["slug"], "updated_at": _iso(r["updated_at"])} for r in rows],
         "countries": sorted(countries.values(), key=lambda c: c["slug"]),
     }
+
+
+# AA-1345: the cover fallback lives in its own module; it reads this module's SQL and helpers at call time.
+from backend.browse.covers import country_pick, fill_fallback_covers, main_destinations  # noqa: E402,F401

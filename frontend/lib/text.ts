@@ -1,12 +1,59 @@
 // AA-812 — small text helpers for catalog content (server and client safe).
 
 // "Private guide\n- Transfers; Breakfast" → ["Private guide", "Transfers", "Breakfast"]
+// AA-1345: a leading middle dot, square or round bullet ("· Breakfast", "▪ Breakfast") is a bullet too, so a row never
+// shows the list's check icon and a second bullet.
 export function splitLines(text: string | null | undefined): string[] {
   if (!text) return [];
   return text
     .split(/\r?\n|;|•/)
-    .map((s) => s.replace(/^[\s\-*–—]+/, "").trim())
+    .map((s) => s.replace(/^[\s\-*–—·▪◦‣●○■□➢►]+/, "").trim())
     .filter(Boolean);
+}
+
+export type ListKind = "included" | "excluded";
+
+// AA-1345 (S300 UI audit T3 / L-2): a source's own section headings ("Included:", "Price excludes", "What's not
+// included:") are not items. The kind a heading names; null for an ordinary line.
+const HEADING =
+  /^(?:what['’]?s\s+|what\s+is\s+|(?:the\s+)?(?:(?:tour|trip|package)\s+)?price\s+|(?:the\s+)?(?:tour|trip|package)\s+)?(not\s+included|included|includes?|inclusions?|excluded|excludes?|exclusions?)(?:\s+in\s+(?:the\s+)?(?:(?:tour|trip|package)\s+)?price)?\s*[:\-–—.]?$/i;
+// A heading that opens a line which goes on with an item ("Included: airport transfers").
+const HEADING_PREFIX = /^(?:price\s+)?(not\s+included|included|includes?|inclusions?|excluded|excludes?|exclusions?)\s*:\s*(.+)$/i;
+
+function headingKind(word: string): ListKind {
+  return /^(not\s+included|exclu)/i.test(word) ? "excluded" : "included";
+}
+
+/** The kind of section a line is a heading of ("Included:" → "included"), else null. */
+export function listHeading(line: string): ListKind | null {
+  const m = HEADING.exec(line.trim());
+  return m ? headingKind(m[1]) : null;
+}
+
+/**
+ * The items of a tour's Included (`kind` "included") or Not included ("excluded") text: splitLines without the
+ * source's own heading lines. A line after a heading of the other kind belongs to the other list and is left out, so
+ * an inclusions text that goes on with "Excluded:" never shows exclusions as included; a heading prefix on an item
+ * ("Included: airport transfers") is dropped from the item.
+ */
+export function listItems(text: string | null | undefined, kind: ListKind): string[] {
+  const out: string[] = [];
+  let current: ListKind = kind;
+  for (const line of splitLines(text)) {
+    const heading = listHeading(line);
+    if (heading) {
+      current = heading;
+      continue;
+    }
+    const prefixed = HEADING_PREFIX.exec(line);
+    if (prefixed) {
+      current = headingKind(prefixed[1]);
+      if (current === kind) out.push(prefixed[2].trim());
+      continue;
+    }
+    if (current === kind) out.push(line);
+  }
+  return out;
 }
 
 // First ~max chars on a word boundary, for meta descriptions.
@@ -49,15 +96,36 @@ export function slugify(raw: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
+type CoverFields = {
+  title: string;
+  country?: string | null;
+  cover_source?: string | null;
+  cover_place?: string | null;
+  cover_country?: string | null;
+};
+
+// AA-1345: the name of a fallback cover's place, with the place's OWN country when it is not the tour's (a place keeps
+// its own country, and a stop across the border is valid): "Lumen Peak" on a tour of its country, "Lumen Peak,
+// Arcadia" on a tour of another one. Never the tour's country next to a place of another country. Null when the cover
+// is not a fallback.
+export function coverPlaceLabel(t: Omit<CoverFields, "title">): string | null {
+  if ((t.cover_source !== "destination" && t.cover_source !== "country") || !t.cover_place) return null;
+  const own = t.cover_country?.trim();
+  return own && own.toLowerCase() !== (t.country ?? "").trim().toLowerCase() ? `${t.cover_place}, ${own}` : t.cover_place;
+}
+
+// A ribbon caption of a fallback cover: "Lumen Peak · Arcadia", the place with its own country (the tour's when an
+// older API sends no cover_country). Null when the cover is not a fallback.
+export function coverCaption(t: Omit<CoverFields, "title">): string | null {
+  if ((t.cover_source !== "destination" && t.cover_source !== "country") || !t.cover_place) return null;
+  return [t.cover_place, t.cover_country?.trim() || t.country].filter(Boolean).join(" · ");
+}
+
 // Alt text for a tour cover. A fallback cover is a photo of a destination, not of the tour, so it
 // is named as such ("Hanoi — destination photo") instead of carrying the tour's title.
-export function coverAlt(
-  t: { title: string; cover_source?: string | null; cover_place?: string | null },
-): string {
-  if ((t.cover_source === "destination" || t.cover_source === "country") && t.cover_place) {
-    return `${t.cover_place} — destination photo`;
-  }
-  return t.title;
+export function coverAlt(t: CoverFields): string {
+  const place = coverPlaceLabel(t);
+  return place ? `${place} — destination photo` : t.title;
 }
 
 // Travel months for the month filter (value = 1-12, the browse API's `month`).

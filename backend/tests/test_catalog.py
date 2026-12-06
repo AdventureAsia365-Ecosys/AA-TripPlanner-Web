@@ -186,7 +186,7 @@ def _contract_view(tour: dict) -> dict:
     """The catalog.tour v1 part of the answer (the API adds display helpers next to it; AA-1040: and `ai`, the AI mark
     it derives from updated_at / published_at, tests/test_browse_ai_mark.py; AA-1029: and `from_price`, read from the
     Booking contract price.from.v1, tests/test_aa1029_from_price.py)."""
-    extras = {"country_slug", "cover_url", "cover_source", "cover_place", "ai", "from_price"}
+    extras = {"country_slug", "cover_url", "cover_source", "cover_place", "cover_country", "ai", "from_price"}
     out = {k: v for k, v in tour.items() if k not in extras}
     out["photos"] = [{k: v for k, v in p.items() if k not in ("url", "url_small")} for p in tour["photos"]]
     return out
@@ -326,8 +326,11 @@ def test_main_destination_is_most_days_then_earliest():
 async def test_list_card_without_photo_gets_country_destination_photo():
     _, body, _ = await _get("/browse/catalog/tours", {"country": "vietnam"})
     mekong = next(t for t in body["tours"] if t["title"] == "Mekong Delta by Boat")
-    # Can Tho (its only place) has no photo -> the best-covered Vietnam destination (tie -> by name).
-    assert mekong["cover_source"] == "country" and mekong["cover_place"] == "Ha Long Bay"
+    # Can Tho (its only place) has no photo -> a covered Vietnam destination, the tour's own pick (AA-1345).
+    assert mekong["cover_source"] == "country" and mekong["cover_place"] in ("Hanoi", "Ha Long Bay")
+    pool_rows = [{"destination_id": fx.HANOI, "name": "Hanoi"}, {"destination_id": fx.HALONG, "name": "Ha Long Bay"}]
+    assert mekong["cover_place"] == cat.country_pick(mekong["tour_id"], pool_rows)["name"]
+    assert mekong["cover_country"] == "Vietnam"
     assert mekong["cover_url"].endswith("?size=large") and mekong["cover_url_small"].endswith("?size=small")
     assert mekong["photo_count"] == 0  # the featured sort still ranks on real photos
     hanoi = next(t for t in body["tours"] if t["title"] == "Hanoi and Ha Long Bay")
@@ -359,7 +362,8 @@ async def test_country_fallback_ignores_case():
             "cover_url": None, "cover_url_small": None, "cover_source": None, "cover_place": None}
     pool = fx.FakeCatalogPool()
     await cat.fill_fallback_covers([item], pool=pool)
-    assert item["cover_source"] == "country" and item["cover_place"] == "Ha Long Bay"
+    assert item["cover_source"] == "country" and item["cover_place"] in ("Hanoi", "Ha Long Bay")
+    assert item["cover_country"] == "Vietnam"
     assert [a for q, a in pool.calls if q == cat.COUNTRY_COVERS_SQL] == [(["vietnam"],)]
 
 

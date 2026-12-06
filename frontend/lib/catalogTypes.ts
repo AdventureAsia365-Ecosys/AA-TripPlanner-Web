@@ -38,6 +38,8 @@ export interface TourCard {
   cover_url_small: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
+  // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
+  cover_country?: string | null;
   photo_count: number;
   lifecycle_stage: string | null;
   published_at: string | null;
@@ -83,6 +85,8 @@ export interface TenantTourDetail {
   cover_url: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
+  // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
+  cover_country?: string | null;
   photo_count: number;
   content_hash: string;
   ai?: CatalogAiMark;
@@ -151,6 +155,8 @@ export interface TourDetail {
   cover_url: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
+  // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
+  cover_country?: string | null;
   photo_count: number;
   published_at: string | null;
   updated_at: string | null;

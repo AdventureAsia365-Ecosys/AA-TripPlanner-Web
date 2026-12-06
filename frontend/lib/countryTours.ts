@@ -86,6 +86,7 @@ export function listTours(page: { tours: TourCard[]; tour_list?: CountryTourEntr
     cover_url_small: t.cover_url_small,
     cover_source: t.cover_source,
     cover_place: t.cover_place,
+    cover_country: t.cover_country ?? null,
     photo_count: t.photo_count,
     lifecycle_stage: t.lifecycle_stage,
     published_at: t.published_at,

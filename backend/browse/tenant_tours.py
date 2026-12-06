@@ -106,6 +106,7 @@ def _card(r: Any) -> dict:
         "cover_url_small": catalog.photo_url(r["cover_photo_path"], "small"),
         "cover_source": "tour" if r["cover_photo_path"] else None,
         "cover_place": None,
+        "cover_country": None,
         "photo_count": r["photo_count"] or 0,
         "lifecycle_stage": None,
         # The tenant's text date stands in for the publish date (the "recent" / "featured" sorts).
@@ -203,6 +204,7 @@ async def tour_detail(site: dict, slug: str, *, pool: Any) -> Optional[dict]:
         "cover_url": catalog.photo_url(t["cover_photo_path"], "large"),
         "cover_source": "tour" if t["cover_photo_path"] else None,
         "cover_place": None,
+        "cover_country": None,
         "photo_count": t["photo_count"] or 0,
         "content_hash": t["content_hash"],
         "ai": tenant_ai_mark(t["text_updated_at"], t["human_edited"]),
