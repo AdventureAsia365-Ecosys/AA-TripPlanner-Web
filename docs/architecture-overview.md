@@ -42,7 +42,7 @@ from) AA-CIS**.
                     ┌──────────────┴───────────────┐
                     ▼                               ▼
         Bedrock Cohere Embed v4          Bedrock Claude (satellite:
-        (direct, acc2)                    assume the acc3 role)
+        (direct, acc2)                    acc3 role, then acc1, AA-1280)
 ```
 
 Three deployable units + one offline pipeline:
@@ -113,8 +113,9 @@ unit-tested directly; a thin `handler()` adapts the API Gateway event.
   `TRIPPLANNER_DATABASE_URL_ARN` (Secrets Manager, prod).
 - `bedrock_satellite.py` — **hybrid Bedrock**: `embed()` is a DIRECT acc2
   Cohere call; `invoke()` / `invoke_stream()` (Claude) assume the
-  cross-account satellite role on acc3 (the only LLM satellite since AA-998;
-  the former acc1 fallback is retired).
+  cross-account satellite role on acc3 and, since AA-1280, on acc1
+  (`TARGETS`: the CIS connection's `account_id_env` names the Lambda env of
+  each account; the gateway tries them in the CIS priority order).
 - `auth.py` — edge shared-secret check (`X-TripPlanner-Key`). Disabled
   when the key env is empty (local/tests).
 
@@ -183,8 +184,9 @@ existing AA-CIS Terraform:
   side: the TripPlanner Lambda exec role is a trusted principal on
   `AA3-Bedrock-Invoker` (acc3), reusing the exact satellite pattern
   AA-CIS/ACPv2 already uses. The role allows the **`global.`** Claude
-  profile. (The former `accounts/acc1-bedrock` fallback root is retired,
-  AA-998.)
+  profile. Since AA-1280 the Lambda role is also trusted on acc1's
+  `AA1-Bedrock-Invoker` (`accounts/acc1-bedrock`, its own ExternalId; the
+  grant and env in `modules/environment/tripplanner_llm_acc1.tf`).
 - **`versions.tf`** — added the `hashicorp/random` provider (for the api
   key).
 
