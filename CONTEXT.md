@@ -436,6 +436,16 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   on the chat's own route relabelled to the stage `adhoc_aa1166_redteam_tp`, one ledger row per attempt, and answers
   the verdicts plus a report between `=== REPORT BEGIN ===` / `=== REPORT END ===`; cases left when the 60 s Lambda
   runs short are listed in `remaining` for the next invoke (the budget counts the stage's spend of the day).
+  Since AA-1280 also `failover_drill` (`backend/assembly/failover_drill.py`, dev / test / local only): the LLM failover
+  drill of the planning chat's route. Dry by default (the probe model, its hops in the order `deployment_plan` tries
+  them now, one step per hop, the bound); `{"failover_drill": {"apply": true, "stop_usd": <cap>, "calls": 1..5}}`
+  sends tiny probe requests on the stage `adhoc_aa1280_drill_tp`, step k with the connections of hops 0..k-1 marked
+  off in the request's own copy of the route (nothing shared is switched, nothing to restore), one ledger row per
+  attempt, a verdict per request (pass / refused / moved / fail; `refused` = the expected hop refused, even when a
+  later hop then answered in the same request: acc3 refusing and acc1 answering passes the drill) and `ok`. One usable
+  hop (the others behind an open circuit, a used-up share, no credentials) is drilled alone, the skipped hops listed in
+  `not_drilled`. The root driver
+  `tools/llm/aa1280_failover_drill.py` runs it beside the CIS and CRM drills.
 - Runtime: **Python 3.12**. The two functions are separate deploy units so the cacheable read
   path and the expensive stateful path scale and cache independently.
 - **Edge shared secret** (`backend/shared/auth.py`, AA-878): both Lambdas check the
@@ -1185,10 +1195,14 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
 - **Connection budget share (AA-1143, decision G3, CIS 455 / 456)**: a connection's monthly budget is one set of rows
   in CIS (its total, one share per app, CIS taking the remainder; CIS AI gateway › Budgets). `backend/shared/
   connection_share.py` reads TripPlanner's rows of `catalog.v_llm_connection_cap_v2` (by column name, cached 20 s,
-  refreshed by `load_route`, fails open). With no share of its own TripPlanner spends inside the CIS remainder (today);
-  with one, its own spend counts against it. A reached share is logged (`llm_connection_share_reached`, once per
-  connection and cache window); `deployment_plan` leaves the connection out only when the setting
-  `tripplanner.spend.connection_share_enforce` is on (default off: log only first) and the spend rules are dev.
+  refreshed by `load_route`). With no share of its own TripPlanner spends inside the CIS remainder; since AA-1280 the
+  CIS seed gives it its own share row on each connection it calls (editable on AI gateway › Budgets), and its own spend
+  counts against it. A reached share is logged (`llm_connection_share_reached`, once per connection and cache window);
+  `deployment_plan` leaves the connection out when the setting `tripplanner.spend.connection_share_enforce` is on
+  (default on since AA-1280) and the spend rules are dev. AA-1280: FAIL CLOSED: a view that cannot be read leaves every
+  connection out under the same switch and rules (`llm_connection_share_unreadable`), and a request whose every
+  deployment the shares left out raises `AiPaused("connection_cap")` before any attempt (narration `basic` +
+  `ai_paused`, the chat's pause answer, search keyword ranking).
 - **App profile (AA-1025 H1b, CIS 347)**: `backend/shared/app_profile.py` reads TripPlanner's row of the CIS app
   profile (`shared.llm_app_profile`, CIS 345) through `catalog.v_llm_app_profile_v1` (cached 20 s per container,
   fails open: no row / no view / a read error = AI on and no profile budget; `TP_APP_PROFILE=off` skips the read). AI
@@ -1332,9 +1346,18 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
   Before CIS 341 is applied (SQLSTATE 42703 on the appended columns, retried after 5 minutes), on the pre-323 table
   read or for a model without deployment rows, the deployments are the catalog's `bedrock_profile_ids` on the two
   connections TripPlanner always called (acc3 by the satellite role, acc2 by the Lambda role, `account_route` first);
-  a profile naming any other account (the retired acc1, AA-998) is never called. Cross-account Claude access is
-  **acc3 only** (the same account the CIS side uses; see `docs/ecosystem-architecture.md`); when acc3 fails or is
-  skipped the route's next model is tried, then the call degrades (narration falls back to AA text, search to
+  a profile naming any other account is never called. Cross-account Claude access is acc3 and, since AA-1280, **acc1**
+  (the CIS connection `acc1`, CIS 406, whose facts name `BEDROCK_ACCT_PAYER`; the assembly Lambda assumes
+  `AA1-Bedrock-Invoker` with its own ExternalId from `BEDROCK_ROLE_NAME_PAYER` / `BEDROCK_EXTERNAL_ID_PAYER`, AA-CIS-Infra
+  `tripplanner_llm_acc1.tf`; without `BEDROCK_ACCT_PAYER` the acc1 deployments are left out before any attempt). The
+  accounts are `bedrock_satellite.TARGETS`. The deployments run in the CIS priority order (acc3 rows before acc1's
+  today), so acc1 answers when acc3 refuses. **US only for text (AA-1280 review, root ADR 0009 decision 10: no
+  `global.` profile for a TripPlanner stage):** `deployment_plan` calls a text deployment through
+  `inference_geo.in_us`, so a `global.<id>` wire id is called as its `us.<id>` twin (US regions only; the acc1 invoker
+  grants those profiles, AA-CIS-Infra `tp_us_models`), another geography is left out with a note, and the ledger row
+  carries the `us.` id. The CIS rows keep `global.` for CIS's own stages. Embedding stays on acc2's `global.` Cohere
+  profile (its `us.` quota is 20 rpm and fixed, CIS 238): an open decision for the tech lead; when every hop fails or is skipped the route's next model is tried, then
+  the call degrades (narration falls back to AA text, search to
   keyword ranking). The route view also carries `route_deadline_s` since CIS 341 (the E1 deadline reads it).
   Cohere embeddings run on acc2 first; the route's satellite row (`cohere-embed-v4-acc3`, CIS
   migration 240) takes over on an acc2 throttle (acc2 has 20 rpm, acc3 2,000 rpm). Each

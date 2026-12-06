@@ -1,7 +1,8 @@
 """AA-1143 (tech lead decision G3; CIS 455 / 456): TripPlanner's share of each LLM connection's monthly budget, read
-from catalog.v_llm_connection_cap_v2 (its own rows, by column name), log only by default.
+from catalog.v_llm_connection_cap_v2 (its own rows, by column name); the switch's default is on since AA-1280.
 
-- the reader: one cached read, fail open (the view missing or not granted: nothing known, retried later);
+- the reader: one cached read; AA-1280: fail closed (the view missing, not granted or failing: every connection is
+  left out under the switch and the dev rules until a good read);
 - the rule: a reached share is logged once per connection and cache window; the connection is left out of the route
   only with the switch tripplanner.spend.connection_share_enforce on AND the dev spend rules; prod only logs;
 - the gateway: deployment_plan leaves the connection out with a note when enforced, keeps it otherwise.
@@ -71,11 +72,30 @@ async def test_one_read_per_cache_window(view):
 
 
 @pytest.mark.parametrize("state,quiet", [("42P01", True), ("42501", True), ("XX000", False)])
-async def test_an_unreadable_view_fails_open(view, events, switch, state, quiet):
+async def test_an_unreadable_view_fails_closed_when_enforced(view, events, switch, state, quiet):
+    """AA-1280: an unreadable view leaves every connection out under the switch and the dev rules (was: fail open);
+    a missing view writes no error line, only the once-per-window unreadable warning."""
     view["error"] = PgError(state)
     await cs.refresh(object(), now=100.0)
-    assert cs.share_of("zz-a") is None and cs.leave_out("tp_compose", "zz-a") is False
-    assert (events == []) is quiet
+    assert cs.unreadable() and cs.share_of("zz-a") is None
+    assert cs.leave_out("tp_compose", "zz-a") is False                 # switch off: logged only
+    switch[settings.CONNECTION_SHARE_ENFORCE] = True
+    assert cs.leave_out("tp_compose", "zz-a") is True and cs.leave_out("tp_compose", "zz-b") is True
+    switch[settings.SPEND_ENVIRONMENT] = "prod"
+    assert cs.leave_out("tp_compose", "zz-a") is False                 # prod: pay per use, log only
+    errors = [n for n, _ in events if n == "llm_gateway_error"]
+    assert (errors == []) is quiet
+    assert sorted(kw["connection"] for n, kw in events if n == "llm_connection_share_unreadable") == ["zz-a", "zz-b"]
+
+
+async def test_a_good_read_clears_the_unreadable_state(view, switch):
+    switch[settings.CONNECTION_SHARE_ENFORCE] = True
+    view["error"] = PgError("XX000")
+    await cs.refresh(object(), now=100.0)
+    assert cs.unreadable()
+    view["error"], view["rows"] = None, [_row("zz-a", stops=False)]
+    await cs.refresh(object(), now=100.0 + cs.FAILURE_TTL_SECONDS)
+    assert not cs.unreadable() and cs.leave_out("tp_compose", "zz-a") is False
 
 
 async def test_log_only_by_default(view, events, switch):

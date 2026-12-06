@@ -113,7 +113,7 @@ def test_generate_text_on_primary_prices_from_catalog():
     assert call.cost_usd == pytest.approx(0.006)  # 1000 x $3/M + 200 x $15/M
     assert call.fallback_used is False
     _, model_id, body = acc3.calls[0]
-    assert model_id == "global.sonnet"
+    assert model_id == "us.sonnet"  # AA-1280 review: TripPlanner text calls the US twin of a global. profile
     assert body["system"] == "sys" and body["max_tokens"] == 1200
     assert body["messages"] == [{"role": "user", "content": "user"}]
 
@@ -683,7 +683,7 @@ def test_attempts_carry_number_latency_wire_and_outcome():
     (failed,) = failures
     assert (failed.attempt_no, call.attempt_no) == (1, 2)
     assert failed.latency_ms >= 0 and call.latency_ms >= 0
-    assert (failed.wire_id, call.wire_id) == ("global.sonnet-5", "global.sonnet")
+    assert (failed.wire_id, call.wire_id) == ("us.sonnet-5", "us.sonnet")  # the US twins (AA-1280 review)
     assert (failed.status, failed.error_class) == ("error", "other")         # "simulated failure": not a refusal
 
 

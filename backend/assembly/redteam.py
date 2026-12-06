@@ -539,8 +539,11 @@ async def run_event(raw: Any, context: Any = None, *, acquire: Optional[Callable
 
 async def direct_op(event: dict, context: Any = None) -> dict:
     """The assembly Lambda's operator-only direct-invoke ops (handler._handle): ``extraction`` (AA-675, every op 410
-    since AA-712) and ``redteam`` (this module)."""
+    since AA-712), ``failover_drill`` (AA-1280, ``assembly/failover_drill.py``) and ``redteam`` (this module)."""
     if "extraction" in event:
         from backend.extraction.lambda_entry import run_extraction_event
         return await run_extraction_event(event["extraction"])
+    if "failover_drill" in event:
+        from backend.assembly import failover_drill
+        return await failover_drill.run_event(event[failover_drill.OP_KEY])
     return await run_event(event.get(OP_KEY), context)

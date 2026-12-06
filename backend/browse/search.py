@@ -161,7 +161,8 @@ async def _query_vector(q: str, pool: _Pool) -> tuple[Optional[list[float]], Opt
         vectors, call = llm_gateway.embed_texts(route, [text], input_type=QUERY_INPUT_TYPE,
                                                 failures=failures)
     except llm_gateway.BedrockError as e:
-        if isinstance(e, llm_gateway.CircuitOpen):
+        if isinstance(e, (llm_gateway.CircuitOpen, llm_gateway.AiPaused)):
+            # AA-1280: AiPaused here = TripPlanner's connection share stopped the embed (connection_cap).
             # AA-1027 E3: no embed was attempted, every deployment is behind an open circuit (e.g. acc2 throttled,
             # acc3 refusing): keyword ranking at once, no cooldown needed (the breaker holds the circuits).
             return None, e.reason

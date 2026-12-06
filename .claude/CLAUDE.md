@@ -25,7 +25,7 @@ Browser → CloudFront + web ACL → Next.js (ECS Fargate, aa-tripplanner-dev-we
   → API Gateway HTTP v2 (auth=NONE)  → Lambda A Browse (stateless, đọc; embed câu search)
                                       → Lambda B Assembly (stateful, Bedrock narration)
   → RDS Postgres acc2 (schema tripplanner.* + shared.destinations, pgvector)
-  → Bedrock: Cohere Embed v4 (cache → acc2 → acc3 → keyword fallback, AA-862) / Claude (satellite assume acc3 only; acc1 retired, AA-998)
+  → Bedrock: Cohere Embed v4 (cache → acc2 → acc3 → keyword fallback, AA-862) / Claude (satellite assume acc3, then acc1 since AA-1280)
 ```
 - **3 đơn vị deploy:** Frontend (ECS sau CloudFront, `deploy-web-dev.yml`; project Vercel đã gỡ ở AA-1038, S272), Lambda A Browse, Lambda B Assembly. Pipeline địa điểm (extraction/geocode/tour graph) đã chuyển sang CIS (AA-712 slice 6a, ADR 0007) — repo này chỉ còn đọc.
 - **Auth MVP:** edge shared-secret `X-TripPlanner-Key` (BFF ↔ Lambda), chưa per-user.
@@ -47,7 +47,7 @@ Browser → CloudFront + web ACL → Next.js (ECS Fargate, aa-tripplanner-dev-we
   `catalog.v_llm_gateway_config_v1` (CIS 323/341/350; từ AA-1027 E5 không còn đọc thẳng `shared.llm_role_config` /
   `shared.llm_model_catalog`), client ở `backend/shared/llm_gateway.py`;
   mỗi lần gọi ghi 1 dòng `shared.llm_call_log` (`quality_signal.app = "tripplanner"`).
-- Stage: `tp_compose` (narration, Sonnet 4.6 qua satellite acc3; không còn dự phòng chéo account — acc1 đã gỡ, AA-998), `tp_search_embed` (search,
+- Stage: `tp_compose` (narration, Sonnet 4.6 qua satellite acc3, dự phòng acc1 từ AA-1280), `tp_search_embed` (search,
   Cohere Embed v4: cache → acc2 → satellite acc3 → tìm theo từ khoá (AA-862, CIS mig 240), 1536-dim), `tp_extract` / `tp_component_embed` (extraction offline cũ — không còn caller từ AA-712 slice 6a).
 - Đổi model: trang admin CIS → Settings → nhóm TripPlanner (không cần deploy, cache 60s).
 - Role DB `tripplanner`: SELECT các view `catalog.*` + INSERT log (CIS 173); SELECT 2 bảng config bị CIS 351 thu hồi (AA-1027 E5).

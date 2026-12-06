@@ -10,16 +10,18 @@ AI gateway › Budgets). The view gives one row per connection and app; TripPlan
   ``shared.llm_call_log`` on the connection) at or above the share, under a hard-stop connection policy;
 - without one (``in_cis_pool`` true, today): it spends inside the CIS remainder and ``stops`` follows the remainder.
 
-What a stop does is the setting ``tripplanner.spend.connection_share_enforce`` (CIS 456, default false): false = log
-only (``llm_connection_share_reached``, once per connection and cache window) and the call goes on (the first release
-of the shares); true = under the dev spend rules (``tripplanner.spend.environment``) the gateway leaves the connection
-out of the route (``llm_gateway.deployment_plan``), under prod it only logs (pay per use, S283).
+What a stop does is the setting ``tripplanner.spend.connection_share_enforce`` (CIS 456; default true since AA-1280,
+the CIS seed and ``config.TP_CONNECTION_SHARE_ENFORCE``): false = log only (``llm_connection_share_reached``, once per
+connection and cache window) and the call goes on; true = under the dev spend rules (``tripplanner.spend.environment``)
+the gateway leaves the connection out of the route (``llm_gateway.deployment_plan``; a request that loses every
+deployment that way raises ``AiPaused('connection_cap')``), under prod it only logs (pay per use, S283).
 
 Reads: one query, cached ``CACHE_TTL_SECONDS`` per container (the gateway view's pace), refreshed by
-``llm_gateway.load_route``. Fail open, the app profile's rule: the view missing or not granted (SQLSTATE 42P01 / 42501,
-CIS 456 not applied, retried after ``VIEW_RETRY_SECONDS``) or any other read error (retried after
-``FAILURE_TTL_SECONDS``, one ``llm_gateway_error`` line) = no share known, nothing left out. The CIS gateway keeps its
-own hard stop on the CIS remainder either way.
+``llm_gateway.load_route``. AA-1280 (ecosystem audit S300: "spend not readable = no call"): FAIL CLOSED. The view
+missing or not granted (SQLSTATE 42P01 / 42501, retried after ``VIEW_RETRY_SECONDS``) or any other read error (retried
+after ``FAILURE_TTL_SECONDS``, one ``llm_gateway_error`` line) makes the shares unreadable until the next good read:
+under the same switch and spend rules as a reached share, every connection is left out (logged once per window as
+``llm_connection_share_unreadable``). Before AA-1280 a read error left nothing out (fail open).
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ CACHE_TTL_SECONDS = 20.0  # technical-constant: reader cache pace (the app profi
 FAILURE_TTL_SECONDS = 60.0  # technical-constant: retry pace after a read error
 VIEW_RETRY_SECONDS = 300.0  # technical-constant: retry pace while the view is not migrated
 _MISSING_VIEW_STATES = ("42P01", "42501")
+STOP_REASON = "connection_cap"  # AA-1280: the AiPaused reason when the shares leave every deployment out
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,7 @@ class _State:
     loaded_at: float = -1e18
     retry_after: float = 0.0
     logged: Optional[set] = None
+    unreadable: bool = False              # AA-1280: the last read failed (fail closed until a good read)
 
 
 _state = _State(shares={})
@@ -98,15 +102,17 @@ async def refresh(db: Any, *, now: Optional[float] = None) -> None:
         return
     try:
         rows = await _fetch(db)
-    except Exception as e:  # noqa: BLE001 — fail open, see the module docstring
+    except Exception as e:  # noqa: BLE001 — fail closed (AA-1280), see the module docstring
         missing = getattr(e, "sqlstate", None) in _MISSING_VIEW_STATES
         _state.retry_after = now + (VIEW_RETRY_SECONDS if missing else FAILURE_TTL_SECONDS)
+        if not _state.unreadable:
+            _state.unreadable, _state.logged = True, set()
         if not missing:
             observability.emit("llm_gateway_error", level="error", reason="connection_share_unreadable",
                                detail=str(e)[:200])
         return
     _state.shares = {s.connection_key: s for s in (_row(r) for r in rows)}
-    _state.loaded_at, _state.retry_after, _state.logged = now, 0.0, set()
+    _state.loaded_at, _state.retry_after, _state.logged, _state.unreadable = now, 0.0, set(), False
 
 
 def share_of(connection_key: str) -> Optional[Share]:
@@ -114,17 +120,32 @@ def share_of(connection_key: str) -> Optional[Share]:
     return _state.shares.get(connection_key)
 
 
+def unreadable() -> bool:
+    """AA-1280: True while the last read of the view failed (no share known: fail closed under ``enforced``)."""
+    return _state.unreadable
+
+
 def enforced() -> bool:
-    """True when a reached share leaves the connection out: the switch on AND the dev spend rules."""
+    """True when a reached (or unreadable) share leaves the connection out: the switch on AND the dev spend rules."""
     try:
         return bool(settings.get(settings.CONNECTION_SHARE_ENFORCE)) and not settings.spend_prod()
-    except Exception:  # noqa: BLE001 — never on the call path: log only
-        return False
+    except Exception:  # noqa: BLE001 — fail closed (AA-1280): settings.get serves the code default, true
+        return True
 
 
 def leave_out(stage: str, connection_key: str) -> bool:
     """For ``llm_gateway.deployment_plan``: True when this connection must be left out of the route now. A reached
-    share is logged once per connection and cache window whatever the switch says. Never raises."""
+    share (or, AA-1280, an unreadable view: every connection) is logged once per connection and cache window whatever
+    the switch says. Never raises."""
+    if _state.unreadable:
+        enforce = enforced()
+        logged = _state.logged if _state.logged is not None else set()
+        if connection_key not in logged:
+            logged.add(connection_key)
+            _state.logged = logged
+            observability.emit("llm_connection_share_unreadable", level="warning", stage=stage,
+                               connection=connection_key, enforced=enforce)
+        return enforce
     s = share_of(connection_key)
     if s is None or not s.stops:
         return False
