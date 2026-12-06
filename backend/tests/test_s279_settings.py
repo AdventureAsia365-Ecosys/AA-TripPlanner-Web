@@ -44,7 +44,7 @@ SEED = {
     "tripplanner.spend.stage_cap_compose_usd": (0.0, 0, 200, False),  # AA-1126 (CIS 447): 0 = no stage cap
     "tripplanner.spend.stage_cap_search_usd": (0.0, 0, 200, False),
     "tripplanner.spend.near_cap_pct": (80, 50, 99, False),
-    "tripplanner.spend.connection_share_enforce": (False, None, None, False),   # AA-1143 (CIS 456): log only
+    "tripplanner.spend.connection_share_enforce": (True, None, None, False),   # AA-1143 (CIS 456); AA-1280: on
     "tripplanner.prices.agency_stale_hours": (6, 2, 168, False),     # AA-1152 (CIS 476): hide a list older than this
     "tripplanner.search.min_similarity": (0.35, 0, 0.9, False),     # AA-1200 (CIS 511): planner search floor
     "tripplanner.search.min_similarity_vi": (0.30, 0, 0.9, False),  # AA-1200 (CIS 511): the Vietnamese planner's floor

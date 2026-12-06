@@ -111,8 +111,8 @@ BEDROCK_REGION = _get("BEDROCK_REGION", "us-west-1")
 # LLM (compose/renarrate) — Claude via the satellite pattern. acc2
 # (where the Lambdas run) is a channel-program account and CANNOT invoke Claude
 # ("Access to this model is not available for channel program accounts"),
-# so the app assumes a cross-account role on acc3, the only LLM satellite (AA-998 retired
-# the former acc1 fallback) — same as AA-CIS-App. Models MUST be called by inference-profile id
+# so the app assumes a cross-account role on a satellite account: acc3 (BEDROCK_ACCT_PRIMARY) and, since AA-1280,
+# acc1 (BEDROCK_ACCT_PAYER, below) — same as AA-CIS-App. Models MUST be called by inference-profile id
 # (the bare foundation-model id fails with ValidationException).
 # The satellite account ID comes from the Lambda environment (AA-CIS-Infra tripplanner.tf); this
 # repo is public, so no account ID is written here (AA-902). Unset -> the satellite is skipped
@@ -123,6 +123,13 @@ BEDROCK_ACCT_PRIMARY = _get("BEDROCK_ACCT_PRIMARY", "")   # acc3
 BEDROCK_ROLE_NAME = _get("BEDROCK_ROLE_NAME", "")  # legacy single-role fallback
 BEDROCK_ROLE_NAME_PRIMARY = _get("BEDROCK_ROLE_NAME_PRIMARY", "AA3-Bedrock-Invoker")
 BEDROCK_EXTERNAL_ID_PRIMARY = _get("BEDROCK_EXTERNAL_ID_PRIMARY", "aa296-satellite-bedrock-acc3")
+# AA-1280 (S306): acc1, the Bedrock chat account while acc3 refuses models at account level (root ADR 0001a Note S278).
+# The CIS connection row `acc1` names the env var BEDROCK_ACCT_PAYER (CIS migration 406); AA-CIS-Infra
+# modules/environment/tripplanner_llm_acc1.tf sets it with the role and TripPlanner's own ExternalId on the assembly
+# Lambda. Unset -> the gateway leaves every acc1 deployment out ("no TripPlanner credentials"), as before AA-1280.
+BEDROCK_ACCT_PAYER = _get("BEDROCK_ACCT_PAYER", "")   # acc1
+BEDROCK_ROLE_NAME_PAYER = _get("BEDROCK_ROLE_NAME_PAYER", "AA1-Bedrock-Invoker")
+BEDROCK_EXTERNAL_ID_PAYER = _get("BEDROCK_EXTERNAL_ID_PAYER", "aa1280-tripplanner-bedrock-acc1")
 # AA-685: which model each call uses (and its Bedrock profile per account) comes from the Model
 # Gateway tables in the shared RDS — stages tp_compose (Claude via the satellite role) and
 # tp_search_embed (Cohere Embed v4: acc2 first, then satellite
@@ -310,9 +317,10 @@ TP_PLAN_CHAT_TENANT_MONTHLY_CAP_USD = 2.0
 TP_SPEND_ENVIRONMENT = "dev"
 # AA-1143 (CIS 456: setting tripplanner.spend.connection_share_enforce): what TripPlanner does when its share of an LLM
 # connection's monthly budget (CIS AI gateway › Budgets, read through catalog.v_llm_connection_cap_v2) is used up.
-# False (log only, the first release of the shares): a log line, the call goes on. True: under the dev spend rules the
-# connection is left out of the route. The fallback when the setting cannot be read; edited on Platform › Settings.
-TP_CONNECTION_SHARE_ENFORCE = False
+# False (log only): a log line, the call goes on. True (AA-1280, CIS seed changed the same way): under the dev spend
+# rules the connection is left out of the route, and a share that cannot be read leaves every connection out (fail
+# closed). The fallback when the setting cannot be read; edited on Platform › Settings.
+TP_CONNECTION_SHARE_ENFORCE = True
 # AA-1152 (CIS 476: setting tripplanner.prices.agency_stale_hours): an agency's own "from" prices (pushed by its CRM
 # every hour, tripplanner.agency_prices.v1) are shown only while the last list arrived within this many hours; an older
 # list (the CRM stopped refreshing: locked, deleted, unreachable) hides every price of the agency. The fallback when

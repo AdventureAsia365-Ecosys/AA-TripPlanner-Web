@@ -1,9 +1,7 @@
 """Thin client for the ecosystem Model Gateway (AA-685).
 
-AA-CIS-App owns the gateway tables in the shared RDS:
-  shared.llm_role_config   stage -> model, fallback models, preferred account
-  shared.llm_model_catalog model -> Bedrock profile per account, API style, price
-  shared.llm_call_log      one row per model call (cost reporting, External Spend page)
+AA-CIS-App owns the gateway tables in the shared RDS (shared.llm_role_config: stage -> models; shared.llm_model_catalog:
+model -> profiles, API style, price; shared.llm_call_log: one row per model call).
 
 This module reads the route of a stage through the CIS contract view `catalog.v_llm_gateway_config_v1` (never the
 two config tables: AA-1027 E5, CIS 351 revokes the grandfathered SELECT of CIS 173), calls Bedrock itself (no
@@ -15,13 +13,14 @@ deployments (`shared.llm_model_deployment`: connection, wire id, priority, price
 a disabled deployment or connection; a connection whose `served_roles` do not include the stage's role (acc2 never
 serves a writer, ADR 0009 decision 14); a connection whose `data_scope` the stage's `allowed_scopes` exclude; a
 connection TripPlanner has no way to call (only Bedrock: the Lambda role for a `task_role` connection, the satellite
-role from the Lambda env for an `assume_role` connection whose account comes from `BEDROCK_ACCT_PRIMARY`; T-11,
-TripPlanner stays on AWS); and a connection or deployment whose circuit is open (`llm_breaker`: the CIS breaker
+role from the Lambda env for an `assume_role` connection whose account env is in `bedrock_satellite.TARGETS`: acc3,
+and acc1 since AA-1280; T-11, TripPlanner stays on AWS); TripPlanner's connection share used up or unreadable
+(`connection_share`, fail closed: AiPaused('connection_cap')); and a connection or deployment whose circuit is open (`llm_breaker`: the CIS breaker
 state from the view, plus this container's own failures). The connection facts and circuit state come from the
 `deployment_routing` column CIS migration 341 appends to the view. Before 341 is applied (or on the pre-323 table
 read, or for a model with no deployment row) the deployments are the catalog's `bedrock_profile_ids`, mapped to the
 two connections TripPlanner has always called (`_LEGACY_CONNECTIONS`: acc3 by the satellite role, acc2 by the Lambda
-role; `account_route` first); a profile naming any other account (the retired acc1, AA-998) is never called. A model
+role; `account_route` first); a profile naming any other account is never called (acc1 only by its facts). A model
 whose every usable deployment was skipped by an open circuit is not called: it gets one 0 USD 'refused' row with the
 class that opened the circuit and no connection (no provider attempt), and when nothing at all was attempted the
 request raises `CircuitOpen` (reason 'circuit_open'), so callers degrade at once.
@@ -50,9 +49,7 @@ AA-805 (fork defects vs. the CIS client):
     `tripplanner` role does not have. `load_route` prints a warning when one is configured.
   - Daily spend hard stop: `budget_status()` compares today's ledger spend of the customer-facing stages
     (ONLINE_STAGES: tp_compose, tp_search_embed), read through `catalog.v_llm_app_spend_today_v1`, with
-    TP_DAILY_SPEND_CAP_USD. (The tp-010 counter tripplanner.llm_spend_daily is no longer written since AA-1027 E5;
-    tp-024 drops it.) The offline stages (tp_extract, tp_component_embed) are gone: no caller since AA-712, their
-    routes retired by CIS migration 336 (AA-1024 D8).
+    TP_DAILY_SPEND_CAP_USD. (No tp-010 counter since AA-1027 E5; no offline stage since AA-712, CIS 336.)
 
 AA-642 S8 (root ADR 0009 decision 13): the shared core `backend/aa_llm` (a byte copy of AA-CIS-App
 `shared/aa_llm`, pinned by `backend/aa_llm.lock.json`; never edit it here) gives the ledger row, the error
@@ -79,16 +76,12 @@ RequestId of the reply, or of the error when the provider answered one) and, for
 prompt manifest `backend/shared/prompt_versions.json` when the deployed source still matches it, see
 `prompt_registry`; a CI gate fails when a prompt changes without a version bump).
 
-AA-1027 E4 (TP-5, root ADR 0009 §4): the stage x model request parameters (`shared.stage_model_params`, read as
-the `stage_params` column CIS 350 appends to the config view, with the catalog's `supports_temperature`) are applied
-to each text attempt's request body by `request_params`, with CIS's precedence (shared/llm_client/stage_params.py):
-the call site's explicit value, then the stage x model row, then the protocol default (nothing sent). TripPlanner's
-call sites always pass max_tokens and never a temperature or effort, so the row's `max_tokens` / `min_output_tokens`
-never apply here (said once per stage and model) and its `temperature` does, on both wire styles when the catalog
-says the model takes one. `effort` and `reasoning_mode` are never sent (said once): every TripPlanner attempt goes to
-Bedrock (InvokeModel or Converse), and CIS sends effort only on the Anthropic Messages API, never on Bedrock, until a
-probe has shown that Bedrock takes the field for the catalog model. No row (the Dev state) = the request body is
-byte-identical to before.
+AA-1027 E4 (TP-5, root ADR 0009 §4): the stage x model request parameters (`shared.stage_model_params`, the
+`stage_params` column of CIS 350, with the catalog's `supports_temperature`) go into each text attempt's body via
+`request_params`, with CIS's precedence (call site, then the row, then the protocol default). TripPlanner always
+passes max_tokens and never a temperature or effort: the row's `max_tokens` / `min_output_tokens` never apply (said
+once), its `temperature` does when the catalog says the model takes one; `effort` / `reasoning_mode` are never sent
+on Bedrock (said once). No row (the Dev state) = the request body is byte-identical to before.
 
 AA-1025 H1b (root ADR 0009 decision 4): the app profile (`app_profile`, the CIS view `catalog.v_llm_app_profile_v1`,
 CIS 347). AI switched off for app `tripplanner` in the CIS admin: `load_route` writes one 0 USD row (status 'refused',
@@ -99,9 +92,8 @@ TP_DAILY_SPEND_CAP_USD (online stages only, the fallback). Both read the same 20
 fails open (no view = AI on, env cap), the whole-app spend read (`_APP_SPEND_ALL_SQL`, the same spend view
 summed over every stage) fails closed like the per-stage read (spend_unreadable).
 
-AA-856: `EmbeddingCache` / `query_embed_cache` keep query embeddings in the Lambda container
-(bounded LRU + TTL, keyed by stage, route models, input type and the normalised text). A cache hit
-is not a model call: no llm_call_log row, no spend.
+AA-856: `EmbeddingCache` / `query_embed_cache` keep query embeddings in the Lambda container (bounded LRU + TTL, keyed
+by stage, route models, input type and the normalised text). A cache hit is no model call: no ledger row, no spend.
 """
 from __future__ import annotations
 
@@ -132,8 +124,9 @@ _CACHE_TTL_SECONDS = 60.0
 # AA-1027 E3: the connection facts TripPlanner relies on.
 KIND_BEDROCK = "bedrock"
 AUTH_TASK_ROLE = "task_role"        # the Lambda's own role (acc2)
-AUTH_ASSUME_ROLE = "assume_role"    # the satellite role (acc3), its target from the Lambda env
-SATELLITE_ACCOUNT_ENV = "BEDROCK_ACCT_PRIMARY"
+AUTH_ASSUME_ROLE = "assume_role"    # a satellite role (acc3, acc1), its target from the Lambda env
+SATELLITE_ACCOUNT_ENV = bedrock_satellite.PRIMARY_ENV   # acc3
+PAYER_ACCOUNT_ENV = bedrock_satellite.PAYER_ENV         # acc1 (AA-1280)
 AWS_ONLY = "aws_only"
 _PRICE_OVERRIDES = ("price_in_override", "price_out_override", "price_cache_read_override",
                     "price_cache_write_override", "price_cache_write_1h_override")
@@ -297,6 +290,9 @@ class CircuitOpen(BedrockError):
     def __init__(self, message: str, error_class: str) -> None:
         super().__init__(message)
         self.error_class = error_class
+
+
+CONNECTION_CAP = connection_share.STOP_REASON
 
 
 class AiPaused(BedrockError):
@@ -618,8 +614,8 @@ def _uncallable(model: Model, d: Deployment) -> Optional[str]:
         return f"a {d.kind} connection (TripPlanner calls Bedrock only)"
     if d.auth_mode == AUTH_TASK_ROLE:
         return None
-    if d.auth_mode == AUTH_ASSUME_ROLE and d.account_id_env == SATELLITE_ACCOUNT_ENV:
-        return None
+    if d.auth_mode == AUTH_ASSUME_ROLE and d.account_id_env in bedrock_satellite.TARGETS:
+        return bedrock_satellite.unconfigured(d.account_id_env)    # AA-1280: acc1 only with its account in the env
     return "no TripPlanner credentials for this connection"
 
 
@@ -631,6 +627,7 @@ class Plan:
     items: list = field(default_factory=list)
     circuit_skips: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    cap_skips: list = field(default_factory=list)     # AA-1280: connection keys left out by the connection share
 
 
 def _scopes(raw: Any) -> Optional[tuple]:
@@ -642,8 +639,8 @@ def deployment_plan(route: Route, model: Model, *, now: Optional[float] = None) 
     """AA-1027 E3 — where `model` is called for `route`, in order (CIS vendor_route.deployment_plan for what
     TripPlanner can call): enabled deployment on an enabled connection TripPlanner can call (`_uncallable`); a
     connection that serves the route's role (`served_roles`, None = every role); a data scope the stage allows (with
-    no stage policy a vendor_direct connection only as the first candidate, CIS slice S5's rule); then no open circuit
-    (`llm_breaker`: the CIS state from the view, then this container's). Never raises."""
+    no stage policy a vendor_direct connection only as the first candidate, CIS slice S5's rule); then the connection
+    share and no open circuit (`llm_breaker`: the CIS state from the view, then this container's). Never raises."""
     now = _wall_clock() if now is None else now
     plan = Plan()
     candidates: list[Deployment] = []
@@ -679,7 +676,9 @@ def _left_out(route: Route, model: Model, d: Deployment, plan: Plan, now: float)
     and enforced (AA-1143, ``connection_share.leave_out``: logged either way), else an open circuit (the CIS state from
     the view, then this container's)."""
     if connection_share.leave_out(route.stage, d.connection_key):
-        plan.notes.append(f"{model.key}@{d.connection_key}: TripPlanner's monthly share is used up")
+        plan.cap_skips.append(d.connection_key)
+        plan.notes.append(f"{model.key}@{d.connection_key}: " + ("TripPlanner's share cannot be read (fail closed)"
+                          if connection_share.unreadable() else "TripPlanner's monthly share is used up"))
         return True
     cls = llm_breaker.shared_skip_class(
         connection_circuit_class=d.connection_circuit_class, circuit_open_until=d.circuit_open_until,
@@ -706,18 +705,11 @@ def as_deployment(model: Model, d: Any) -> Deployment:
 
 
 def _satellite_target(d: Deployment) -> tuple[str, str, str]:
-    """(account id, invoker role name, ExternalId) of an assume_role connection whose account comes from the Lambda
-    env (`BEDROCK_ACCT_PRIMARY`, acc3: the only satellite since AA-998).
-
-    The account ID has no default (AA-902, public repo): an unset one raises here, before any
-    STS call, so the failover loop records a clear error and moves on."""
-    if d.auth_mode != AUTH_ASSUME_ROLE or d.account_id_env != SATELLITE_ACCOUNT_ENV:
+    """(account id, invoker role name, ExternalId) of an assume_role connection (`bedrock_satellite.target`: acc3 by
+    `BEDROCK_ACCT_PRIMARY`, acc1 by `BEDROCK_ACCT_PAYER`). An unset account raises before any STS call (AA-902)."""
+    if d.auth_mode != AUTH_ASSUME_ROLE:
         raise BedrockError(f"{d.connection_key}: no TripPlanner credentials for this connection")
-    target = (config.BEDROCK_ACCT_PRIMARY, config.BEDROCK_ROLE_NAME_PRIMARY,
-              config.BEDROCK_EXTERNAL_ID_PRIMARY)
-    if not target[0]:
-        raise BedrockError(f"{d.connection_key}: account id not configured (BEDROCK_ACCT_PRIMARY is unset)")
-    return target
+    return bedrock_satellite.target(d.connection_key, d.account_id_env)
 
 
 def _runtime(d: Deployment, client_factory: ClientFactory, timeout_s: Optional[float] = None) -> Any:
@@ -940,12 +932,16 @@ def _no_usable(route: Route, model: Model, position: int, plan: Plan, errors: li
     return list(plan.circuit_skips)
 
 
-def _all_failed(route: Route, errors: list, attempts: int, skips: list) -> BedrockError:
+def _all_failed(route: Route, errors: list, attempts: int, skips: list, capped: bool = False) -> BedrockError:
     """The error of a route that answered nothing: CircuitOpen when no provider attempt was made and circuits were
-    the reason (callers degrade with 'circuit_open'), else the generic failure."""
+    the reason (callers degrade with 'circuit_open'); AA-1280: AiPaused('connection_cap') when no attempt was made
+    because the connection share left deployments out; else the generic failure."""
     detail = "; ".join(errors)
     if attempts == 0 and skips:
         return CircuitOpen(f"No model called for stage {route.stage!r}: {detail}"[:1000], skips[0][1])
+    if attempts == 0 and capped:
+        observability.emit("llm_connection_cap_stop", level="warning", stage=route.stage, detail=detail[:300])
+        return AiPaused(CONNECTION_CAP, f"no model called for stage {route.stage!r}: {detail}"[:1000])
     return BedrockError(f"All models failed for stage {route.stage!r}: " + detail)
 
 
@@ -963,6 +959,7 @@ def generate_text(route: Route, system: str, user: str, max_tokens: int, *,
     x model parameters (`request_params`), and every attempt row says which."""
     attempt_errors: list = []
     skips: list = []
+    capped = False
     attempt = 0
     prompt = (prompt_registry.system_prompt_hash(system), prompt_registry.version_for(route.stage))
     deadline = route_deadline_s(route)
@@ -972,6 +969,7 @@ def generate_text(route: Route, system: str, user: str, max_tokens: int, *,
             attempt_errors.append(f"{model.key}: skipped")
             continue
         plan = deployment_plan(route, model)
+        capped = capped or bool(plan.cap_skips)
         if not plan.items:
             skips += _no_usable(route, model, position, plan, attempt_errors, failures, prompt)
             continue
@@ -1023,7 +1021,7 @@ def generate_text(route: Route, system: str, user: str, max_tokens: int, *,
                 attempt_no=attempt, cache_read_tokens=int(usage["cache_read"] or 0),
                 cache_write_tokens=int(usage["cache_write"] or 0), wire_id=d.wire_id,
                 request_id=usage.get("request_id"), pricing_mode=mode, auth_mode=d.auth_mode), prompt), params)
-    raise _all_failed(route, attempt_errors, attempt, skips)
+    raise _all_failed(route, attempt_errors, attempt, skips, capped)
 
 
 _task_embed: dict[str, Any] = {}
@@ -1124,12 +1122,14 @@ def embed_texts(route: Route, texts: list[str], *, input_type: str = "search_doc
     order (AA-862: acc2 first, then the satellite row by route; AA-1027 E3: `deployment_plan`, circuits included)."""
     errors: list = []
     skips: list = []
+    capped = False
     attempt = 0
     for position, model in enumerate(route.models):
         if not model.enabled or model.api_style != "embed" or model.vendor != "cohere":
             errors.append(f"{model.key}: skipped")
             continue
         plan = deployment_plan(route, model)
+        capped = capped or bool(plan.cap_skips)
         if not plan.items:
             skips += _no_usable(route, model, position, plan, errors, failures)
             continue
@@ -1165,7 +1165,7 @@ def embed_texts(route: Route, texts: list[str], *, input_type: str = "search_doc
                 fallback_used=position > 0, extra={"tokens_estimated": header is None},
                 latency_ms=_ms(started), attempt_no=attempt, wire_id=d.wire_id,
                 request_id=_request_id(resp), pricing_mode=mode, auth_mode=d.auth_mode)
-    raise _all_failed(route, errors, attempt, skips)
+    raise _all_failed(route, errors, attempt, skips, capped)
 
 
 # --- Query embedding cache (AA-856) -------------------------------------------------------------

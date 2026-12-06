@@ -1,7 +1,7 @@
 """Bedrock transport — cross-account access for the satellite accounts.
 
 acc2 (where the Lambdas run) is an AWS channel-program account that CANNOT invoke
-Anthropic Claude, so Claude runs on the satellite account acc3 (the only one since AA-998):
+Anthropic Claude, so Claude runs on a satellite account (acc3, and acc1 since AA-1280, ``TARGETS``):
 assume its cross-account role (account ID and ExternalId from the Lambda environment, see
 config), then call Bedrock with those temp creds. The trust is added via Terraform in AA-CIS-Infra
 (human-applied); this module only consumes it. acc2 itself can invoke Cohere embeddings; AA-862
@@ -115,6 +115,38 @@ def assume_credentials(
 
 
 _assume = assume_credentials  # former private name, kept for existing callers
+
+
+# AA-1280: the satellite connections TripPlanner holds credentials for, by the env var the CIS connection row names
+# (``account_id_env``): acc3 (CIS 304) and acc1 (CIS 406). (account id, invoker role, ExternalId) from the Lambda env.
+PRIMARY_ENV = "BEDROCK_ACCT_PRIMARY"   # acc3
+PAYER_ENV = "BEDROCK_ACCT_PAYER"       # acc1 (AA-CIS-Infra tripplanner_llm_acc1.tf)
+TARGETS: dict[str, Callable[[], tuple[str, str, str]]] = {
+    PRIMARY_ENV: lambda: (config.BEDROCK_ACCT_PRIMARY, config.BEDROCK_ROLE_NAME_PRIMARY,
+                          config.BEDROCK_EXTERNAL_ID_PRIMARY),
+    PAYER_ENV: lambda: (config.BEDROCK_ACCT_PAYER, config.BEDROCK_ROLE_NAME_PAYER, config.BEDROCK_EXTERNAL_ID_PAYER),
+}
+
+
+def unconfigured(account_env: Optional[str]) -> Optional[str]:
+    """Why a satellite connection is left out of a route before any attempt, None when it may be tried. acc3 stays
+    callable with its account unset (the attempt records a clear error, AA-902); acc1 is left out without its account
+    (a Lambda without the AA-1280 grant never spends an attempt on it)."""
+    if account_env == PAYER_ENV and not TARGETS[PAYER_ENV]()[0]:
+        return f"no TripPlanner credentials for this connection ({PAYER_ENV} is unset)"
+    return None
+
+
+def target(connection_key: str, account_env: Optional[str]) -> tuple[str, str, str]:
+    """(account id, invoker role name, ExternalId) of the satellite whose account comes from ``account_env``. The
+    account ID has no default (AA-902, public repo): an unset one raises before any STS call."""
+    make = TARGETS.get(account_env or "")
+    if make is None:
+        raise BedrockError(f"{connection_key}: no TripPlanner credentials for this connection")
+    found = make()
+    if not found[0]:
+        raise BedrockError(f"{connection_key}: account id not configured ({account_env} is unset)")
+    return found
 
 
 def bedrock_for_account(

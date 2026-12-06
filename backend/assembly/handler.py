@@ -1035,10 +1035,10 @@ def _handle(event, context):  # pragma: no cover - thin AWS adapter
 
     from backend.shared import auth
 
-    # AA-675 / AA-1166: operator-only ops of a direct `lambda invoke` (IAM-authorised): the extraction checks (410 since
-    # AA-712 slice 6a) and the planning-chat red-team (assembly/redteam.py, dev only). API Gateway events always carry
-    # requestContext, so this branch is not reachable over HTTP.
-    if "requestContext" not in event and ("extraction" in event or "redteam" in event):
+    # AA-675 / AA-1166 / AA-1280: operator-only ops of a direct `lambda invoke` (IAM-authorised): the extraction checks
+    # (410 since AA-712 slice 6a), the chat red-team (redteam.py) and the failover drill (failover_drill.py), dev only.
+    # API Gateway events always carry requestContext, so this branch is not reachable over HTTP.
+    if "requestContext" not in event and any(op in event for op in ("extraction", "redteam", "failover_drill")):
         from backend.assembly.redteam import direct_op
         return asyncio.get_event_loop().run_until_complete(direct_op(event, context))
 
