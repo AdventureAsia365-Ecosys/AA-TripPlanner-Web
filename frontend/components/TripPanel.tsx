@@ -45,6 +45,39 @@ function transferHint(km: number): "hintAirport" | "hintTransfer" | "hintDrive" 
   return "hintFlight";
 }
 
+// The notes above the trip panel's primary action: the demo notice (a 410 b2b_only answer of an old bundle) and the
+// hand-off result line. Its own component so TripPanel stays within its complexity baseline (AA-1264).
+function FooterNotices({ demoNotice, sentMsg, sent }: { demoNotice: boolean; sentMsg: string | null; sent: boolean }) {
+  return (
+    <>
+      {demoNotice && (
+        <div
+          role="status"
+          data-testid="advisor-demo-notice"
+          className="mb-2 flex gap-2 rounded-lg border border-k-accent-border bg-k-accent-tint px-2.5 py-2 text-xs text-k-accent-deep"
+        >
+          <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <div>
+            <p className="font-semibold">{DEMO_NOTICE.title}</p>
+            <p className="mt-0.5 text-k-body">{DEMO_NOTICE.body}</p>
+          </div>
+        </div>
+      )}
+      {sentMsg && (
+        <p
+          className={`mb-2 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+            sent
+              ? "bg-k-accent-tint text-k-accent-deep"
+              : "bg-k-danger-soft text-k-danger"
+          }`}
+        >
+          {sentMsg}
+        </p>
+      )}
+    </>
+  );
+}
+
 export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } = {}) {
   const {
     itinerary,
@@ -571,30 +604,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
 
           {/* Sticky CTA footer */}
           <div className="border-t border-k-line bg-k-card px-4 py-3">
-            {demoNotice && (
-              <div
-                role="status"
-                data-testid="advisor-demo-notice"
-                className="mb-2 flex gap-2 rounded-lg border border-k-accent-border bg-k-accent-tint px-2.5 py-2 text-xs text-k-accent-deep"
-              >
-                <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <div>
-                  <p className="font-semibold">{DEMO_NOTICE.title}</p>
-                  <p className="mt-0.5 text-k-body">{DEMO_NOTICE.body}</p>
-                </div>
-              </div>
-            )}
-            {sentMsg && (
-              <p
-                className={`mb-2 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
-                  sent
-                    ? "bg-k-accent-tint text-k-accent-deep"
-                    : "bg-k-danger-soft text-k-danger"
-                }`}
-              >
-                {sentMsg}
-              </p>
-            )}
+            <FooterNotices demoNotice={demoNotice} sentMsg={sentMsg} sent={sent} />
             {endAction === "share" ? (
               <ShareTrip variant="primary" />
             ) : showLead && !sent ? (

@@ -18,9 +18,11 @@ test("an empty trip, a country framing or a search keeps its own camera", () => 
   assert.equal(tripFrameDecision({ ...base, searching: true }), "skip");
 });
 
-test("MapView decides once per load and frames the trip's planned stops", () => {
+test("MapView frames a restored trip once through useTripFrame, on the trip's planned stops", () => {
   const map = readFileSync(new URL("../components/MapView.tsx", import.meta.url), "utf8");
-  assert.match(map, /tripFrameDecision\(\{/);
-  assert.match(map, /tripFramedRef\.current = true;/);
-  assert.match(map, /fitTo\(stops, \{ padding: 80, maxZoom: 8/);
+  assert.match(map, /useTripFrame\(engineRef, mapReady\);/);
+  const hook = readFileSync(new URL("../components/useTripFrame.ts", import.meta.url), "utf8");
+  assert.match(hook, /tripFrameDecision\(\{/);
+  assert.match(hook, /tripFramedRef\.current = true;/);
+  assert.match(hook, /fitTo\(stops, \{ padding: 80, maxZoom: 8/);
 });

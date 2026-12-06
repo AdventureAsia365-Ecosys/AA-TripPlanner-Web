@@ -98,26 +98,30 @@ export interface ParsedDay {
   places: string[];
 }
 
+/** The day a line opens ("Day 3 — Lake walk" -> 3, "Lake walk"), or null. */
+function dayMarker(line: string): { n: number; title: string } | null {
+  const m = DAY_LINE_RE.exec(line);
+  return m ? { n: Number(m[1]), title: m[2].trim() || `Day ${m[1]}` } : null;
+}
+
 /** The days of an itinerary text written as "Day N <title>" blocks, or [] when it is not (fewer than two markers, or
  * markers out of order). Text before the first marker is kept at the top of day 1's body. */
 export function itineraryDays(text: string | null | undefined): ParsedDay[] {
-  if (!text) return [];
   const days: ParsedDay[] = [];
   const intro: string[] = [];
-  let body: string[] = [];
-  for (const line of text.split(/\r?\n/)) {
-    const m = DAY_LINE_RE.exec(line);
-    if (m) {
-      if (days.length) days[days.length - 1].body = body.join("\n").trim();
-      const n = Number(m[1]);
-      if (days.length && n <= days[days.length - 1].day_number) return [];
-      days.push({ day_number: n, title: m[2].trim() || `Day ${n}`, body: "", places: [] });
-      body = [];
-    } else if (days.length) body.push(line);
-    else intro.push(line);
+  const bodies: string[][] = [];
+  for (const line of (text ?? "").split(/\r?\n/)) {
+    const marker = dayMarker(line);
+    if (!marker) {
+      (bodies.length ? bodies[bodies.length - 1] : intro).push(line);
+      continue;
+    }
+    if (days.length && marker.n <= days[days.length - 1].day_number) return [];
+    days.push({ day_number: marker.n, title: marker.title, body: "", places: [] });
+    bodies.push([]);
   }
   if (days.length < 2) return [];
-  days[days.length - 1].body = body.join("\n").trim();
+  days.forEach((d, i) => (d.body = bodies[i].join("\n").trim()));
   const lead = intro.join("\n").trim();
   if (lead) days[0].body = `${lead}\n\n${days[0].body}`.trim();
   return days;

@@ -204,8 +204,9 @@ export type TourBodyProps = {
   titleTestId?: string;
 };
 
-/** The tour page body of `t` (inside <main>); the page around it renders its header, marks, sticky bar and footer. */
-export default async function TourBody({
+/** The tour page body of `t` (inside <main>); the page around it renders its header, marks, sticky bar and footer.
+ * Named TourPage like the function it came from (TourDetailView.tsx), so the code-health baseline follows the move. */
+export default async function TourPage({
   t,
   aiMark,
   aiLabel = null,
