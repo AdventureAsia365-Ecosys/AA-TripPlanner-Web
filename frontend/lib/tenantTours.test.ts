@@ -85,6 +85,21 @@ test("an itinerary written as Day N blocks becomes days; other text is not split
   assert.deepEqual(itineraryDays(null), []);
 });
 
+// Review S306: the agency writes this text and the page renders it on the server, so the day split must stay linear on
+// a long line with a character "." does not match (a lone \r, U+2028, U+2029); the old one-regex form took seconds.
+test("a long line with a lone carriage return or a line separator splits fast and on that break", () => {
+  for (const brk of ["\r", "\u2028", "\u2029"]) {
+    const line = `Day 1${" ".repeat(10_000)}a${brk}b`;
+    const started = performance.now();
+    itineraryDays(`${line}\nDay 2 — Invented ridge\nx`);
+    assert.ok(performance.now() - started < 50, `split took over 50 ms with ${JSON.stringify(brk)}`);
+  }
+  const days = itineraryDays("Day 1 — Arrive in Pellmar\rRest.\u2028Day 2 — Lake Orvin walk\u2029Up the ridge.");
+  assert.deepEqual(days.map((d) => [d.day_number, d.title, d.body]), [[1, "Arrive in Pellmar", "Rest."], [2, "Lake Orvin walk", "Up the ridge."]]);
+  assert.deepEqual(itineraryDays("Day 12a odd\nDay 1_x\nDay 1234"), [], "a marker is a whole number of at most three digits");
+  assert.deepEqual(itineraryDays("Day 1 -- Two dashes\nDay 2.Dot\nDay 3 ) paren").map((d) => d.title), ["- Two dashes", "Dot", "paren"]);
+});
+
 test("the agency tour takes the AA tour page's shape with nothing AA-only", () => {
   const d = tenantTourDetail({
     contract: "catalog.tenant_tour", version: 1, tenant: { slug: "quillmere-voyages", name: "Quillmere Voyages" },

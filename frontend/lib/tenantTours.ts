@@ -89,7 +89,12 @@ export function tenantPlanPathFromPath(pathname: string | null | undefined): str
 // the "Make it yours" card. The agency's tour carries its own free-text itinerary, not day rows: a text whose lines
 // start "Day 1", "Day 2"… (in order, at least two) becomes those days; any other text stays one block, shown collapsed
 // under "Full itinerary". Never rewritten: the days are the agency's own words, split at its own markers.
-const DAY_LINE_RE = /^\s*day\s+(\d{1,3})\b\s*[:.)\-–—]?\s*(.*)$/i;
+// Two linear steps, no overlapping quantifiers (an agency writes this text, so a backtracking pattern on a long line
+// would stall the page render): the marker, then at most one separator before the title.
+const DAY_MARKER_RE = /^\s*day\s+(\d{1,3})(?!\w)/i;
+const DAY_SEPARATOR_RE = /^\s*[:.)\-–—]?/;
+// Every line break JavaScript knows, so a lone \r or a line / paragraph separator never stays inside a line.
+const LINE_BREAK_RE = /\r\n?|\n|\u2028|\u2029/;
 
 export interface ParsedDay {
   day_number: number;
@@ -100,8 +105,10 @@ export interface ParsedDay {
 
 /** The day a line opens ("Day 3 — Lake walk" -> 3, "Lake walk"), or null. */
 function dayMarker(line: string): { n: number; title: string } | null {
-  const m = DAY_LINE_RE.exec(line);
-  return m ? { n: Number(m[1]), title: m[2].trim() || `Day ${m[1]}` } : null;
+  const m = DAY_MARKER_RE.exec(line);
+  if (!m) return null;
+  const title = line.slice(m[0].length).replace(DAY_SEPARATOR_RE, "").trim();
+  return { n: Number(m[1]), title: title || `Day ${m[1]}` };
 }
 
 /** The days of an itinerary text written as "Day N <title>" blocks, or [] when it is not (fewer than two markers, or
@@ -110,7 +117,7 @@ export function itineraryDays(text: string | null | undefined): ParsedDay[] {
   const days: ParsedDay[] = [];
   const intro: string[] = [];
   const bodies: string[][] = [];
-  for (const line of (text ?? "").split(/\r?\n/)) {
+  for (const line of (text ?? "").split(LINE_BREAK_RE)) {
     const marker = dayMarker(line);
     if (!marker) {
       (bodies.length ? bodies[bodies.length - 1] : intro).push(line);
