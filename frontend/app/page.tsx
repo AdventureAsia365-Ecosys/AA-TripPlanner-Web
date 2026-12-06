@@ -27,7 +27,7 @@ import TourCarousel from "@/components/site/TourCarousel";
 import { getCountries, getDayRange, getTours, siteUrl } from "@/lib/catalog";
 import type { CountrySummary, TourCard as TourCardData } from "@/lib/catalogTypes";
 import { firstUseOfCover, gridWithPhotos, type RibbonItem } from "@/lib/photos";
-import { coverAlt } from "@/lib/text";
+import { coverAlt, coverCaption } from "@/lib/text";
 import { EmptyState, ErrorState } from "@/ui";
 
 // Route segment config must be a literal (Next 15 reads it statically and fails the build on an
@@ -71,7 +71,9 @@ function ribbonItems(tours: TourCardData[], countries: CountrySummary[]): Ribbon
       href: `/tours/${t.slug}`,
       src: t.cover_url_small ?? t.cover_url,
       alt: coverAlt(t),
-      caption: [t.cover_source && t.cover_source !== "tour" ? t.cover_place : null, t.country].filter(Boolean).join(" · ") || t.title,
+      // AA-1345: a fallback photo is captioned with its place and the place's OWN country (coverCaption), never with
+      // the tour's country next to a place across the border.
+      caption: coverCaption(t) ?? (t.country || t.title),
     })),
     ...countries.map((c) => ({
       href: `/destinations/${c.slug}`,

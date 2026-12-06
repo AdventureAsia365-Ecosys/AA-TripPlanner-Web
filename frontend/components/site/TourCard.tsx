@@ -10,7 +10,7 @@ import Link from "next/link";
 import { Icon } from "@/ui";
 import type { TourCard as TourCardData } from "@/lib/catalogTypes";
 import type { HeroPhoto } from "@/lib/photoResolve";
-import { coverAlt, daysText } from "@/lib/text";
+import { coverAlt, coverPlaceLabel, daysText } from "@/lib/text";
 import NoPhotoTile, { type NoPhotoTone } from "./NoPhotoTile";
 import { HERO_SIZES } from "./PageHero";
 
@@ -31,7 +31,7 @@ export default function TourCard({
 }) {
   const days = daysText(tour.duration_days, tour.duration_raw);
   const src = showPhoto ? (photo || (tour.cover_url_small ?? tour.cover_url)) : null;
-  const fallbackCover = tour.cover_source && tour.cover_source !== "tour" && tour.cover_place;
+  const fallbackCover = coverPlaceLabel(tour);
   const highlights = tour.highlights?.length ?? 0;
   // AA-833: no prefetch. Cards come in grids (home, destination pages), and prefetching every card
   // in view renders all those tour pages at once after a deploy or ISR expiry, throttling the
@@ -64,7 +64,7 @@ export default function TourCard({
         )}
         {src && fallbackCover && (
           <span className="absolute bottom-3 left-3 max-w-[calc(100%-24px)] truncate rounded-pill bg-k-scrim px-2.5 py-1 text-caption text-white">
-            Photo: {tour.cover_place}
+            Photo: {fallbackCover}
           </span>
         )}
       </div>

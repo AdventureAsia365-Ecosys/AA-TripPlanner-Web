@@ -235,7 +235,7 @@ class FakeCatalogPool:
         if q == _norm(cat.DESTINATION_COVERS_SQL):
             return [{"destination_id": d, "cover_photo_path": self._dest_cover(d),
                      "photo_count": sum(1 for p in self.dest_photos if p["destination_id"] == d),
-                     "precision": "point", "shape_lo": None}
+                     "precision": "point", "shape_lo": None, "country": DESTS[d][1] if d in DESTS else None}
                     for d in args[0]]
         if q == _norm(cat.LINE_SHAPES_LO_SQL):     # AA-847 slice 6d: no line place in these fixtures
             return []
@@ -248,6 +248,7 @@ class FakeCatalogPool:
                     for p in PLACES if p["tour_id"] in ids and p["destination_id"]]
         if q == _norm(cat.COUNTRY_COVERS_SQL):
             rows = [{"country_key": c.lower(), "name": n, "cover_photo_path": self._dest_cover(d),
+                     "destination_id": d, "country": c,
                      "photo_count": sum(1 for p in self.dest_photos if p["destination_id"] == d)}
                     for d, (n, c, _lat, _lng) in DESTS.items() if c.lower() in args[0] and self._dest_cover(d)]
             return sorted(rows, key=lambda r: (r["country_key"], -r["photo_count"], r["name"]))
