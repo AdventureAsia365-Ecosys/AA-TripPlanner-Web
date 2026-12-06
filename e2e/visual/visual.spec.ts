@@ -4,17 +4,23 @@
 //   - no console error and no uncaught page error;
 //   - no failed same-origin request (status >= 400 or a network failure), except the document's own expected status;
 //   - a full-page PNG after the fonts are ready, the page has been scrolled through (lazy images) and every
-//     content-visibility section is painted (a full-page shot of a skipped section is a blank band; lessons, S255).
+//     content-visibility section is painted (a full-page shot of a skipped section is a blank band; lessons, S255);
+//   - AA-1201 scope 4: an axe record (WCAG 2.x A + AA, serious + critical kept; rule, normalised selector and a hash
+//     only, no page text) in results/a11y/, which the workflow's "Accessibility gate (axe)" compares with
+//     axe-baseline.json through the kit core ratchet (frontend/ui/core/axe-gate.mjs). The spec never fails on a finding.
 // Each check result goes to results/report/<page>__<viewport>__<theme>.json; summary.mjs merges them into the job
 // summary and report.json. Read-only: the run only navigates (no click that changes data).
 // The public host has no deployment protection (the Vercel previews and their bypass left with AA-1038).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { axeRunOptions, pageKey, writeAxeRecord } from "../../frontend/ui/core/axe-gate.mjs";
 import { PAGES, type VisualPage } from "./pages.ts";
 
 const THEMES = ["light", "dark"] as const;
 const REPORT_DIR = "results/report";
 const SHOT_DIR = "results/shots";
+const A11Y_DIR = "results/a11y";
 const ALLOW = JSON.parse(readFileSync(new URL("./allowlist.json", import.meta.url), "utf8")) as {
   console: { match: string; why: string }[];
   requests: { match: string; why: string }[];
@@ -127,6 +133,18 @@ for (const p of PAGES) {
           .map((el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : "") + (el.className ? `.${String(el.className).split(" ").slice(0, 3).join(".")}` : ""));
         return { doc, vw, offenders };
       });
+
+      // AA-1201: axe on the painted page. The key is the page's path, or its route for a page resolved from a live link
+      // (`/tours/[slug]`), so a different catalog tour does not move the key. VISUAL_AXE=0 skips it; an axe error is
+      // logged, never thrown (the page is then not checked this run).
+      if (process.env.VISUAL_AXE !== "0") {
+        try {
+          const axe = await new AxeBuilder({ page }).options(axeRunOptions()).analyze();
+          writeAxeRecord(A11Y_DIR, pageKey(p.path ?? p.route, `${viewport} ${theme}`), axe);
+        } catch (err) {
+          console.warn(`axe: ${p.slug} [${viewport} ${theme}] not checked: ${(err as Error).message}`);
+        }
+      }
 
       const name = `${p.slug}__${viewport}__${theme}`;
       mkdirSync(SHOT_DIR, { recursive: true });

@@ -1,0 +1,106 @@
+{
+  "_about": "Known serious/critical axe findings per page of the UI smoke. Only shrinks: fix a finding, then run `node <kit core>/axe-gate.mjs update --baseline <this file> --results <a11y records>`. Never add an entry by hand.",
+  "version": 2,
+  "impacts": [
+    "serious",
+    "critical"
+  ],
+  "pages": {
+    "/ [1440 dark]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "e594c0b8987c562c",
+        "selector": ".aspect-\\[4\\/5\\].tp-lift[href]"
+      }
+    ],
+    "/ [1440 light]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "e594c0b8987c562c",
+        "selector": ".aspect-\\[4\\/5\\].tp-lift[href]"
+      }
+    ],
+    "/ [390 dark]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "e594c0b8987c562c",
+        "selector": ".aspect-\\[4\\/5\\].tp-lift[href]"
+      }
+    ],
+    "/ [390 light]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "e594c0b8987c562c",
+        "selector": ".aspect-\\[4\\/5\\].tp-lift[href]"
+      }
+    ],
+    "/aa-tripplanner/no-such-page [1440 dark]": [],
+    "/aa-tripplanner/no-such-page [1440 light]": [],
+    "/aa-tripplanner/no-such-page [390 dark]": [],
+    "/aa-tripplanner/no-such-page [390 light]": [],
+    "/aa-tripplanner/plan [1440 dark]": [],
+    "/aa-tripplanner/plan [1440 light]": [],
+    "/aa-tripplanner/plan [390 dark]": [],
+    "/aa-tripplanner/plan [390 light]": [],
+    "/aa-tripplanner/plan/shared [1440 dark]": [],
+    "/aa-tripplanner/plan/shared [1440 light]": [],
+    "/aa-tripplanner/plan/shared [390 dark]": [],
+    "/aa-tripplanner/plan/shared [390 light]": [],
+    "/destinations [1440 dark]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "34115f70abf18087",
+        "selector": "a[aria-label]"
+      }
+    ],
+    "/destinations [1440 light]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "34115f70abf18087",
+        "selector": "a[aria-label]"
+      }
+    ],
+    "/destinations [390 dark]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "34115f70abf18087",
+        "selector": "a[aria-label]"
+      }
+    ],
+    "/destinations [390 light]": [
+      {
+        "rule": "label-content-name-mismatch",
+        "hash": "34115f70abf18087",
+        "selector": "a[aria-label]"
+      }
+    ],
+    "/destinations/[country] [1440 dark]": [],
+    "/destinations/[country] [1440 light]": [],
+    "/destinations/[country] [390 dark]": [],
+    "/destinations/[country] [390 light]": [],
+    "/plan [1440 dark]": [],
+    "/plan [1440 light]": [],
+    "/plan [390 dark]": [],
+    "/plan [390 light]": [],
+    "/plan/shared [1440 dark]": [],
+    "/plan/shared [1440 light]": [],
+    "/plan/shared [390 dark]": [],
+    "/plan/shared [390 light]": [],
+    "/privacy [1440 dark]": [],
+    "/privacy [1440 light]": [],
+    "/privacy [390 dark]": [],
+    "/privacy [390 light]": [],
+    "/terms [1440 dark]": [],
+    "/terms [1440 light]": [],
+    "/terms [390 dark]": [],
+    "/terms [390 light]": [],
+    "/this-page-does-not-exist [1440 dark]": [],
+    "/this-page-does-not-exist [1440 light]": [],
+    "/this-page-does-not-exist [390 dark]": [],
+    "/this-page-does-not-exist [390 light]": [],
+    "/tours/[slug] [1440 dark]": [],
+    "/tours/[slug] [1440 light]": [],
+    "/tours/[slug] [390 dark]": [],
+    "/tours/[slug] [390 light]": []
+  }
+}
