@@ -5,13 +5,25 @@
 // the page stays ISR. Pure, so `npm test` runs it.
 import type { CountryTourEntry, TourCard } from "./catalogTypes.ts";
 
-// Week-based length bands (calendar units, not a policy value): up to a week, one to two weeks, longer.
-export const LENGTH_BANDS = [
+// The length filter's bands. How a country page groups its tours by length is a merchandising choice the business
+// owner may change, so the bands are an INPUT of the list (filterTours / filterOptions / CountryTourList take them);
+// LENGTH_BANDS is only the code default. Follow-up (S306 review, no settings key yet): an admin-editable CIS setting
+// (for example tripplanner.planner.length_bands, a list of {key, label, min, max}) served by GET
+// /browse/planner-settings next to the day range; it needs a CIS migration and a list kind in
+// backend/shared/settings.py, so it is not in this change (docs/implementation-notes/AA-1342.md).
+export interface LengthBandDef {
+  key: string;
+  label: string;
+  min: number;
+  /** null: no upper end. */
+  max: number | null;
+}
+export const LENGTH_BANDS: readonly LengthBandDef[] = Object.freeze([
   { key: "week", label: "Up to a week", min: 1, max: 7 },
   { key: "fortnight", label: "1 to 2 weeks", min: 8, max: 14 },
   { key: "long", label: "Over 2 weeks", min: 15, max: null },
-] as const;
-export type LengthBand = (typeof LENGTH_BANDS)[number]["key"];
+]);
+export type LengthBand = string;
 
 export const COUNTRY_TOUR_SORTS = [
   { key: "featured", label: "Featured" },
@@ -89,16 +101,20 @@ export function hasFacets(page: { tour_list?: CountryTourEntry[] }): boolean {
   return Array.isArray(page.tour_list);
 }
 
-function inBand(days: number | null, band: LengthBand): boolean {
-  const b = LENGTH_BANDS.find((x) => x.key === band);
+function inBand(days: number | null, b: LengthBandDef | undefined): boolean {
   if (!b || days === null) return false;
   return days >= b.min && (b.max === null || days <= b.max);
 }
 
-export function filterTours<T extends ListTour>(tours: readonly T[], f: CountryTourFilters): T[] {
+export function filterTours<T extends ListTour>(
+  tours: readonly T[],
+  f: CountryTourFilters,
+  bands: readonly LengthBandDef[] = LENGTH_BANDS,
+): T[] {
+  const band = f.length === null ? undefined : bands.find((x) => x.key === f.length);
   return tours.filter(
     (t) =>
-      (f.length === null || inBand(t.duration_days, f.length)) &&
+      (f.length === null || inBand(t.duration_days, band)) &&
       (f.activity === null || t.activity_types.includes(f.activity)) &&
       // A tour whose best time names no month stays under every month: unknown is not "wrong season".
       (f.month === null || t.months === null || t.months.includes(f.month)),
@@ -137,14 +153,14 @@ export function showingText(total: number, page: number, size: number = TOURS_PE
 
 /** The filter options with how many tours each keeps: length bands and activities present in the list (activities
  * most common first, then by name). Options that keep no tour are left out. */
-export function filterOptions(tours: readonly ListTour[]): {
+export function filterOptions(tours: readonly ListTour[], bands: readonly LengthBandDef[] = LENGTH_BANDS): {
   lengths: { key: LengthBand; label: string; count: number }[];
   activities: { key: string; count: number }[];
 } {
-  const lengths = LENGTH_BANDS.map((b) => ({
-    key: b.key as LengthBand,
-    label: b.label as string,
-    count: tours.filter((t) => inBand(t.duration_days, b.key)).length,
+  const lengths = bands.map((b) => ({
+    key: b.key,
+    label: b.label,
+    count: tours.filter((t) => inBand(t.duration_days, b)).length,
   })).filter((b) => b.count > 0);
   const counts = new Map<string, number>();
   for (const t of tours) for (const a of new Set(t.activity_types)) counts.set(a, (counts.get(a) ?? 0) + 1);

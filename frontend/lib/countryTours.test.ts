@@ -92,6 +92,23 @@ test("filter options keep only what matches a tour, activities most common first
   assert.deepEqual(filterOptions(listTours({ tours: [], tour_list: [card(1, 20)] })).lengths.map((l) => l.key), ["long"]);
 });
 
+// S306 review: the bands are an input (a merchandising choice, an admin setting later), LENGTH_BANDS only the default.
+test("other length bands regroup the same tours", () => {
+  const bands = [
+    { key: "short", label: "Up to 5 days", min: 1, max: 5 },
+    { key: "mid", label: "6 to 10 days", min: 6, max: 10 },
+    { key: "longer", label: "11 days or more", min: 11, max: null },
+  ];
+  const list = listTours({ tours: [], tour_list: [card(1, 4), card(2, 6), card(3, 10), card(4, 11), card(5, 30)] });
+  assert.deepEqual(filterOptions(list, bands).lengths.map((l) => [l.key, l.label, l.count]),
+    [["short", "Up to 5 days", 1], ["mid", "6 to 10 days", 2], ["longer", "11 days or more", 2]]);
+  assert.equal(filterTours(list, { ...NO_FILTERS, length: "mid" }, bands).length, 2);
+  assert.equal(filterTours(list, { ...NO_FILTERS, length: "week" }, bands).length, 0, "a key the bands lack keeps nothing");
+  const comp = readFileSync(new URL("../components/site/CountryTourList.tsx", import.meta.url), "utf8");
+  assert.match(comp, /filterOptions\(all, lengthBands\)/);
+  assert.match(comp, /filterTours\(all, filters, lengthBands\)/);
+});
+
 test("the country page renders the full list component, not the 12-card carousel", () => {
   const page = readFileSync(new URL("../app/destinations/[country]/page.tsx", import.meta.url), "utf8");
   assert.match(page, /<CountryTourList country=\{d\.country\} cards=\{tourCards\} facets=\{hasFacets\(d\)\}/);

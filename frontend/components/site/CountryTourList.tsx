@@ -24,6 +24,7 @@ import {
   sortTours,
   type CountryTourFilters,
   type CountryTourSort,
+  type LengthBandDef,
   type ListTour,
 } from "@/lib/countryTours";
 import { titleCase } from "@/lib/text";
@@ -63,6 +64,7 @@ export default function CountryTourList({
   titleId,
   title,
   action,
+  lengthBands,
 }: {
   country: string;
   cards: CountryTourCard[];
@@ -71,14 +73,17 @@ export default function CountryTourList({
   titleId: string;
   title: string;
   action?: ReactNode;
+  /** The length filter's bands (a merchandising choice); unset = lib/countryTours.ts LENGTH_BANDS, the code default
+   * until an admin setting serves them (filterOptions / filterTours default it). */
+  lengthBands?: readonly LengthBandDef[];
 }) {
   const [filters, setFilters] = useState<CountryTourFilters>(NO_FILTERS);
   const [page, setPage] = useState(1);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const byId = new Map(cards.map((c) => [c.tour.source_id, c]));
   const all = cards.map((c) => c.tour);
-  const options = filterOptions(all);
-  const matching = sortTours(filterTours(all, filters), filters.sort);
+  const options = filterOptions(all, lengthBands);
+  const matching = sortTours(filterTours(all, filters, lengthBands), filters.sort);
   const pages = pageCount(matching.length);
   const current = Math.min(page, pages);
   const shown = pageOf(matching, current);
