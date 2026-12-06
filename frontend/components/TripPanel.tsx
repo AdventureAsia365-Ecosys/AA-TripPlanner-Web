@@ -19,7 +19,7 @@ import { parseNarration } from "@/lib/narration";
 import { useBrand } from "@/components/BrandContext";
 import type { NarrationSource } from "@/lib/brand";
 import { reasonText, stopLabel, unavailableBanner } from "@/lib/availability";
-import { ADVISOR_HANDOFF_DEMO, DEMO_NOTICE } from "@/lib/advisorDemo";
+import { DEMO_NOTICE, advisorDemoOf, plannerEndAction } from "@/lib/advisorDemo";
 import LeadForm from "@/components/LeadForm";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { plannerAgency, plannerTenant } from "@/lib/plannerTenant";
@@ -43,6 +43,39 @@ function transferHint(km: number): "hintAirport" | "hintTransfer" | "hintDrive" 
   if (km < 120) return "hintTransfer";
   if (km < 400) return "hintDrive";
   return "hintFlight";
+}
+
+// The notes above the trip panel's primary action: the demo notice (a 410 b2b_only answer of an old bundle) and the
+// hand-off result line. Its own component so TripPanel stays within its complexity baseline (AA-1264).
+function FooterNotices({ demoNotice, sentMsg, sent }: { demoNotice: boolean; sentMsg: string | null; sent: boolean }) {
+  return (
+    <>
+      {demoNotice && (
+        <div
+          role="status"
+          data-testid="advisor-demo-notice"
+          className="mb-2 flex gap-2 rounded-lg border border-k-accent-border bg-k-accent-tint px-2.5 py-2 text-xs text-k-accent-deep"
+        >
+          <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <div>
+            <p className="font-semibold">{DEMO_NOTICE.title}</p>
+            <p className="mt-0.5 text-k-body">{DEMO_NOTICE.body}</p>
+          </div>
+        </div>
+      )}
+      {sentMsg && (
+        <p
+          className={`mb-2 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+            sent
+              ? "bg-k-accent-tint text-k-accent-deep"
+              : "bg-k-danger-soft text-k-danger"
+          }`}
+        >
+          {sentMsg}
+        </p>
+      )}
+    </>
+  );
 }
 
 export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } = {}) {
@@ -70,6 +103,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
     undoOrder,
     undoReorder,
     reorderFailed,
+    intent,
   } = useTrip();
   const t = usePlannerT(TRIP);
   const lang = usePlannerLang();
@@ -86,6 +120,11 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
   const agencySlug = plannerTenant();
   const agency = isAgencyPlanner(agencySlug) ? plannerAgency() : null;
   const agencyName = agency?.name || t("yourAgency");
+  // AA-1264 (S300 UI audit T1): the AA demo ends on "Share this trip" (the footer's primary button); an agency's
+  // planner ends on "Send to {agency}" and keeps the share link as the small block above the days.
+  // The switch is the admin setting carried on the intent (lib/advisorDemo.ts advisorDemoOf), the build value otherwise.
+  const handoffDemo = advisorDemoOf(intent);
+  const endAction = plannerEndAction(isAgencyPlanner(agencySlug), handoffDemo);
   // AA-1115: the words and legal links of this page's brand (an agency's own, or Adventure Asia's).
   const { copy, legal } = useBrand();
   const badge = copy.poweredBy(agency?.brandingBadge ?? false);
@@ -167,7 +206,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
       return;
     }
     // AA-1034 R0 (B2B-only model): the hand-off is a demo; nothing is sent and no contact details are asked for.
-    if (ADVISOR_HANDOFF_DEMO) {
+    if (handoffDemo) {
       setShowReg(false);
       setDemoNotice(true);
       return;
@@ -324,8 +363,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
               </div>
             </div>
 
-            {/* AA-1041 (R7 item 6): a read-only link to the trip, and its print view. */}
-            <ShareTrip />
+            {/* AA-1041 (R7 item 6): a read-only link to the trip, and its print view. AA-1264: on the AA demo it is the
+                footer's primary action instead (below). */}
+            {endAction === "send" && <ShareTrip />}
 
             <RoutePlanner compact />
 
@@ -567,31 +607,10 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
 
           {/* Sticky CTA footer */}
           <div className="border-t border-k-line bg-k-card px-4 py-3">
-            {demoNotice && (
-              <div
-                role="status"
-                data-testid="advisor-demo-notice"
-                className="mb-2 flex gap-2 rounded-lg border border-k-accent-border bg-k-accent-tint px-2.5 py-2 text-xs text-k-accent-deep"
-              >
-                <Icon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <div>
-                  <p className="font-semibold">{DEMO_NOTICE.title}</p>
-                  <p className="mt-0.5 text-k-body">{DEMO_NOTICE.body}</p>
-                </div>
-              </div>
-            )}
-            {sentMsg && (
-              <p
-                className={`mb-2 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
-                  sent
-                    ? "bg-k-accent-tint text-k-accent-deep"
-                    : "bg-k-danger-soft text-k-danger"
-                }`}
-              >
-                {sentMsg}
-              </p>
-            )}
-            {showLead && !sent ? (
+            <FooterNotices demoNotice={demoNotice} sentMsg={sentMsg} sent={sent} />
+            {endAction === "share" ? (
+              <ShareTrip variant="primary" />
+            ) : showLead && !sent ? (
               <LeadForm
                 agency={agencyName}
                 onSend={sendLead}
@@ -669,8 +688,8 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
                 </button>
               </div>
             )}
-            <p className="mt-2 text-center text-[11px] text-k-muted">
-              {t("confirmsLogistics")}
+            <p className="mt-2 text-center text-xs text-k-muted">
+              {endAction === "share" ? t("shareWithAgency") : t("confirmsLogistics")}
             </p>
             {/* BO-8 (root ADR 0019 b8): the "Powered by" badge only when the agency's tp.branding flag is on (off by
                 default; lib/brand.ts poweredBy); small, nofollow, never inside an AI text block. */}

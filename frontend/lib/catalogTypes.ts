@@ -187,6 +187,14 @@ export interface CountryPlace {
   shape_lo?: { type: string; coordinates: unknown } | null;
 }
 
+// AA-1342: a tour of a country page's full list, with its filter facts (backend/browse/catalog.py tour_facets).
+export interface CountryTourEntry extends TourCard {
+  /** Place activity types of its days, most frequent first. */
+  activity_types: string[];
+  /** Travel months (1-12) its best time names; null = names no month (kept under every month). */
+  months: number[] | null;
+}
+
 export interface DestinationPage {
   country: string;
   slug: string;
@@ -195,7 +203,9 @@ export interface DestinationPage {
   max_days: number | null;
   top_activities: string[];
   cover_url: string | null;
+  // The featured first page (12); `tour_list` is every tour of the country (AA-1342; absent from an older Lambda).
   tours: TourCard[];
+  tour_list?: CountryTourEntry[];
   places: CountryPlace[];
   photos: (CatalogPhoto & { destination_id: string })[];
 }

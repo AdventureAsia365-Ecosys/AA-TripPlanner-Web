@@ -4,7 +4,7 @@
   ".github/scripts/migration_numbers.py::number_problems": 14,
   ".github/scripts/workflow_lint.py::lint_workflow": 11,
   "backend/assembly/coverage.py::solve": 14,
-  "backend/assembly/handler.py::_chat": 17,
+  "backend/assembly/handler.py::_chat": 16,
   "backend/assembly/handler.py::_send_lead": 13,
   "backend/assembly/handler.py::route": 64,
   "backend/assembly/handler.py::serve_m2m": 15,
@@ -22,25 +22,23 @@
   "tools/docs/check_adr_index.py::find_status": 11
  },
  "typescript": {
-  "frontend/app/[tenant]/tours/[tour]/page.tsx::TenantTourPage": 16,
   "frontend/app/api/browse/route.ts::GET": 36,
   "frontend/app/api/trip/route.ts::POST": 22,
-  "frontend/app/destinations/[country]/page.tsx::DestinationRoute": 21,
+  "frontend/app/destinations/[country]/page.tsx::DestinationRoute": 18,
   "frontend/app/plan/PlannerApp.tsx::Layout": 13,
   "frontend/components/DestinationPopup.tsx::DestinationPopup": 29,
-  "frontend/components/FilterChips.tsx::FilterChips": 24,
+  "frontend/components/FilterChips.tsx::FilterChips": 23,
   "frontend/components/MapView.tsx::MapView.useCallback()": 16,
   "frontend/components/MapView.tsx::MapView.useCallback().run": 14,
   "frontend/components/PlanPrefill.tsx::PlanPrefill": 20,
-  "frontend/components/RoutePlanner.tsx::RoutePlanner": 15,
+  "frontend/components/RoutePlanner.tsx::RoutePlanner": 14,
   "frontend/components/SharedTripView.tsx::SharedTripView": 30,
   "frontend/components/TourListPane.tsx::TourListPane": 21,
   "frontend/components/TourListPane.tsx::TourListPane.map()#2": 11,
-  "frontend/components/TripPanel.tsx::TripPanel": 57,
+  "frontend/components/TripPanel.tsx::TripPanel": 55,
+  "frontend/components/site/TourBody.tsx::Gallery.map()": 12,
+  "frontend/components/site/TourBody.tsx::TourPage": 39,
   "frontend/components/site/TourCard.tsx::TourCard": 32,
-  "frontend/components/site/TourDetailView.tsx::Gallery": 11,
-  "frontend/components/site/TourDetailView.tsx::Gallery.map()": 12,
-  "frontend/components/site/TourDetailView.tsx::TourPage": 40,
   "frontend/lib/catalogPurge.ts::verifySignature": 14,
   "frontend/lib/leadForm.ts::leadResultMessage": 12,
   "frontend/lib/lines.ts::planTrip": 13,
@@ -57,11 +55,11 @@
   "frontend/lib/wafChallenge.ts::reloadForWafToken": 11
  },
  "files": {
-  "backend/assembly/handler.py": 1076,
-  "backend/browse/catalog.py": 875,
+  "backend/assembly/handler.py": 1073,
+  "backend/browse/catalog.py": 815,
   "backend/shared/llm_gateway.py": 1440,
   "backend/tests/test_assembly.py": 1632,
   "backend/tests/test_places_source_pg.py": 1239,
-  "frontend/components/MapView.tsx": 944
+  "frontend/components/MapView.tsx": 943
  }
 }

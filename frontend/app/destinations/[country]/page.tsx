@@ -4,6 +4,9 @@
 // AA-995 "Golden Hour" (spec §4.2): photo hero under the transparent header (cover resolved to its CDN URL on the
 // server, it is the LCP; no cover = the navy no-photo hero) → tours (white; a carousel above 3 tours, else a grid) →
 // places our tours visit (sand; map + numbered list) → navy CTA band → photo ribbon "Around {country}" → footer.
+// AA-1342 (S300 UI audit T4): the tours section lists EVERY tour of the country (the answer's `tour_list`), with filter
+// chips (length, activity), a travel month, a sort and 12 cards per page (components/site/CountryTourList.tsx); the
+// first page is the featured 12 the carousel showed, rendered on the server with their resolved photos.
 // Same single catalog read as before (getDestination); the hero adds one server-side redirect lookup per size, and the
 // tour cards one per distinct cover (S257, in parallel with the hero, one shared deadline).
 import type { Metadata } from "next";
@@ -23,8 +26,8 @@ import SiteFooter from "@/components/site/SiteFooter";
 import SiteHeader from "@/components/site/SiteHeader";
 import StaticMap, { staticMapUrl } from "@/components/site/StaticMap";
 import { placeLines } from "@/lib/tourMap";
-import TourCard from "@/components/site/TourCard";
-import TourCarousel from "@/components/site/TourCarousel";
+import CountryTourList, { type CountryTourCard } from "@/components/site/CountryTourList";
+import { hasFacets, listTours, TOURS_PER_PAGE } from "@/lib/countryTours";
 import { getDestination, siteUrl } from "@/lib/catalog";
 import type { CountryPlace, DestinationPage } from "@/lib/catalogTypes";
 import { cvSize } from "@/lib/contentVisibility";
@@ -62,8 +65,6 @@ function intro(d: DestinationPage): string {
 const LISTED_PLACES = 12;
 // Below lg the list shows this many places; the rest open from a "Show all" disclosure (spec §4.2 row 4).
 const PLACES_FIRST = 8;
-// More tours than this (or more than fit one row at 1440) become the featured carousel; fewer stay a grid.
-const CAROUSEL_FROM = 4;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { country } = await params;
@@ -139,9 +140,14 @@ export default async function DestinationRoute({ params }: Props) {
   const firstPlaces = listed.slice(0, PLACES_FIRST);
   const morePlaces = listed.slice(PLACES_FIRST);
 
-  // Duplicate-cover rule (spec §3.4): a cover already shown on an earlier card becomes the no-photo tile.
-  const cardCover = (t: (typeof d.tours)[number]) => t.cover_url_small ?? t.cover_url;
-  const tourPhoto = firstUseOfCover(d.tours, cardCover);
+  // AA-1342: every tour of the country, in the featured order (an older Lambda: the featured first page only).
+  const list = listTours(d);
+  // Duplicate-cover rule (spec §3.4): a cover already shown on an earlier card becomes the no-photo tile (decided over
+  // the whole list in the featured order, so a card keeps its photo decision on every page and filter).
+  const cardCover = (t: (typeof list)[number]) => t.cover_url_small ?? t.cover_url;
+  const tourPhoto = firstUseOfCover(list, cardCover);
+  // The first page (what the server renders) gets its covers resolved on the server (S257, below).
+  const firstPage = list.slice(0, TOURS_PER_PAGE);
   // S257 (mobile LCP): the tour cards' covers are resolved on the server too, in parallel with the hero, and served
   // same-origin. The first card sits right under the hero, inside the browser's lazy-load distance, so its photo was
   // fetched while the page loaded — through the catalog 302 and a second host (S256 prod-after, Bhutan: LCP 1.9 s or
@@ -149,30 +155,21 @@ export default async function DestinationRoute({ params }: Props) {
   // catalog URL: they are further down, in content-visibility sections, and were not fetched during load.
   const [hero, cardPhotos] = await Promise.all([
     resolveHeroPhoto(d.cover_url),
-    resolvePhotoMap(d.tours.filter((_, i) => tourPhoto[i]).map(cardCover)),
+    resolvePhotoMap(firstPage.filter((_, i) => tourPhoto[i]).map(cardCover)),
   ]);
   let noPhoto = 0;
   const tourTone = tourPhoto.map((on) => (on ? "band" : noPhotoTone(noPhoto++)));
   // S258: a card whose photo is the hero's own file reuses the hero's srcset (no second size of the same photo).
-  const tourCards = d.tours.map((t, i) => {
-    const photo = tourPhoto[i] ? (cardPhotos.get(cardCover(t) ?? "") ?? null) : null;
-    return (
-      <li key={t.source_id} className="min-w-0">
-        <TourCard tour={t} eager={false} showPhoto={tourPhoto[i]} noPhotoTone={tourTone[i]}
-                  photo={photo} heroFile={sameFileAsHero(photo, hero)} />
-      </li>
-    );
+  const tourCards: CountryTourCard[] = list.map((t, i) => {
+    const photo = tourPhoto[i] && i < TOURS_PER_PAGE ? (cardPhotos.get(cardCover(t) ?? "") ?? null) : null;
+    return { tour: t, showPhoto: tourPhoto[i], tone: tourTone[i], photo, heroFile: sameFileAsHero(photo, hero) };
   });
-  const seeAll =
-    d.tour_count > d.tours.length ? (
-      <SiteLink href={planHref} className="text-small font-semibold text-k-accent-deep">
-        <span className="tp-link">See them all in the planner</span> <span aria-hidden className="tp-link-arrow">→</span>
-      </SiteLink>
-    ) : undefined;
-  const toursLead =
-    d.tour_count > d.tours.length
-      ? `Showing ${d.tours.length} of ${d.tour_count}. Open one and change it day by day.`
-      : "Real Adventure Asia routes. Open one and change it day by day.";
+  // The planner stays one link away (secondary): every tour of the country on the map.
+  const onMap = (
+    <SiteLink href={planHref} className="text-small font-semibold text-k-accent-deep">
+      <span className="tp-link">See them on the map</span> <span aria-hidden className="tp-link-arrow">→</span>
+    </SiteLink>
+  );
 
   return (
     <div className="aa-site">
@@ -218,7 +215,7 @@ export default async function DestinationRoute({ params }: Props) {
                 <ButtonLink href={planHref} variant="primary" size="lg" className="min-h-12">
                   <Icon name="route" className="h-4 w-4" /> Plan a trip to {d.country}
                 </ButtonLink>
-                {d.tours.length > 0 && (
+                {list.length > 0 && (
                   <ButtonLink href="#tours" variant="on-dark" size="lg" className="hidden min-h-12 md:inline-flex" prefetch={false}>
                     See the tours
                   </ButtonLink>
@@ -231,7 +228,7 @@ export default async function DestinationRoute({ params }: Props) {
         {/* 3 · Tours in {country} (white) */}
         <section id="tours" aria-labelledby="top-tours" className="scroll-mt-header bg-k-card py-section">
           <div className="mx-auto max-w-page px-gutter">
-            {d.tours.length === 0 ? (
+            {list.length === 0 ? (
               <>
                 <SectionTitle id="top-tours" title={`Tours in ${d.country}`} />
                 <div className="mt-8">
@@ -240,20 +237,9 @@ export default async function DestinationRoute({ params }: Props) {
                   </EmptyState>
                 </div>
               </>
-            ) : d.tours.length >= CAROUSEL_FROM ? (
-              <TourCarousel id="country-tours" label={`Tours in ${d.country}`} titleId="top-tours" title={`Tours in ${d.country}`}
-                            lead={toursLead} action={seeAll}>
-                {tourCards}
-              </TourCarousel>
             ) : (
-              <>
-                <div data-reveal="">
-                  <SectionTitle id="top-tours" title={`Tours in ${d.country}`} lead={toursLead} action={seeAll} />
-                </div>
-                <ul className="mt-8 grid gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-3" aria-label={`Tours in ${d.country}`}>
-                  {tourCards}
-                </ul>
-              </>
+              <CountryTourList country={d.country} cards={tourCards} facets={hasFacets(d)} titleId="top-tours"
+                               title={`Tours in ${d.country}`} action={onMap} />
             )}
           </div>
         </section>

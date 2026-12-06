@@ -133,6 +133,9 @@ export interface PlanIntent {
   ask?: boolean;
   // AA-1223: the trip-length range the planner accepts (CIS settings via lib/dayRange.ts; the default when absent)
   dayRange?: DayRange;
+  // AA-1264: the hand-off switch (CIS setting tripplanner.handoff.advisor_demo, lib/advisorDemo.ts advisorDemoOf; the
+  // build fallback when absent)
+  advisorDemo?: boolean;
 }
 
 const TripContext = createContext<TripState | null>(null);

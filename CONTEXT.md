@@ -101,11 +101,19 @@ Amazon Bedrock  — Cohere Embed v4: acc2 first, then acc3 via the satellite rol
 
 **B2B-only demo (AA-1034 R0, root ADR 0019 d8/d11, since 2026-11-03):** "Send to an advisor" is a demo. Adventure Asia
 sells to partner agencies only and keeps no traveller record of its own, so the button shows a demo notice
-(`frontend/lib/advisorDemo.ts`, build flag `NEXT_PUBLIC_ADVISOR_HANDOFF`, demo unless `live`) and
+(`frontend/lib/advisorDemo.ts`; since AA-1264 the planner pages read the admin setting
+`tripplanner.handoff.advisor_demo` from `GET /browse/planner-settings`, the build flag `NEXT_PUBLIC_ADVISOR_HANDOFF`,
+demo unless `live`, is only the fallback) and
 `POST /trip/{id}/send-to-advisor` answers 410 `{"error": "b2b_only"}` before any SQL (`backend/config.py`
 `ADVISOR_HANDOFF_DEMO`, a code default, on unless `ADVISOR_HANDOFF_DEMO=false`): no registration, no `sent` event, no
 `inquiry.submitted` outbox row, so no Booking case. The hand-off described below is frozen until leads go to the
-tenant's CRM (`lead.submitted.v1`).
+tenant's CRM (`lead.submitted.v1`). Since AA-1264 (S306) the AA demo does not even offer that button: its trip panel
+ends on **"Share this trip"** (the footer's primary, `lib/advisorDemo.ts` `plannerEndAction`, `components/ShareTrip.tsx`
+variant `primary`; a phone hands the read-only link to its share sheet) + "Print or save as PDF"; an agency tenant's
+planner (or the hand-off setting off) keeps "Send to {agency}". On a phone a planner URL carrying a tour opens on the
+map (where the add-to-trip prompt shows) and moves to the trip view by itself once the route is applied, and a planner opened with a saved trip frames its stops on the map once (`lib/tripFrame.ts`).
+Journey J1 (home → country → tour → "Customise this trip" → "Share this trip", at most 5 taps at 1440 and 390) runs in
+`e2e/visual/journey.spec.ts` (report-only step of `visual.yml`; the trip calls are mocked).
 
 The journey ends with a **draft trip + customer** sent to an advisor ("Send to advisor" +
 sign-up), not a completed booking — booking belongs to AA-Booking (live on Dev since 2026-10-14), which pulls the
@@ -315,7 +323,10 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   kept so crawlers read the noindex), and a "Preview site" line in the footer. No other variable decides it. Go-live
   sets the flag on the live task only.
 - AA-995 (S254) puts the rest of the customer pages on "Golden Hour": `/destinations/[country]` (photo hero under the
-  transparent header → tours carousel / grid → places map + list → navy CTA band → "Around {country}" ribbon),
+  transparent header → tours → places map + list → navy CTA band → "Around {country}" ribbon; since AA-1342 the tours
+  section lists EVERY tour of the country (the destination answer's `tour_list`, each with `activity_types` and
+  `months`, no extra read) with length / activity chips, a travel month, a sort and 12 cards per page, filtered in the
+  browser so the page stays ISR, `components/site/CountryTourList.tsx`, `lib/countryTours.ts`),
   `/tours/[slug]` (gallery strip / mosaic → title, key facts, chips → highlights → day-by-day timeline → where you go
   → included, sticky "Make it yours" card / bottom bar), a new `/destinations` index (every country, ISR, one
   `getCountries()` read; in the sitemap and the purge paths), and the legal pages, not-found
@@ -654,8 +665,9 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
     (`POST /trip/{id}/apply-route`).
   - **Trip length range (AA-1223, CIS 516)**: the days a traveller can ask for are the CIS settings
     `tripplanner.planner.days_min` / `days_max` (default 2 / 30; bounds 1-7 / 14-60, so min < max). The browse Lambda
-    checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max}`,
-    60 s cache); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
+    checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max,
+    advisor_demo}`, 60 s cache; AA-1264 added the hand-off switch, read by the planner pages through
+    `getPlannerSettings`); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
     search, the route finder and `/plan?days=` use it (`frontend/lib/dayRange.ts`; default 2-30 when unreadable). A
     days field keeps the raw text while typing and is checked on blur / submit; a value brought inside the range
     says so ("Choose 2–30 days"). Tour pages put the tour's own length in the link; the planner brings it in range.
@@ -944,7 +956,13 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   when it unmounts, so an AA page reached without a document load carries no agency. AA's own pages keep AA's brand.
   No page offers "Sign in" or "My trips" (d11: travellers are guests; the pages are retired, AA-1115). AA-1130: the
   agency bar also carries the agency's Privacy and Terms links, so every /{slug} page keeps them in view, and the
-  agency tour page has its "Make it yours" call to action under the facts and a legal line at its end.
+  agency tour page has its "Make it yours" call to action under the facts and a legal line at its end. AA-1344 (S306):
+  the agency tour page renders the AA tour page's own body (`components/site/TourBody.tsx`, through
+  `components/site/AgencyTourView.tsx`; `TourDetailView.tsx` keeps AA's parts around the same body): gallery, valid
+  facts `<dl>`, the day-by-day timeline from the agency's "Day N" blocks (`lib/tenantTours.ts` `itineraryDays`, other
+  text collapsed under "Full itinerary"), the sticky "Make it yours" card with the agency's from-price or "Price on
+  request", and a sticky "Trip actions" bar on a phone. `TourBody` holds no Adventure Asia word or motif (the brand
+  guard walks its imports).
 - **Agency-only brand on every /{slug} page (AA-1115, S282 audit 6.3).** `app/[tenant]/layout.tsx` replaces every
   brand-bearing key of the root layout's metadata (title default and template `%s · <agency>`, description,
   og:site_name; `lib/brand.ts` `tenantMetadata`), so a tab title or link preview never names Adventure Asia (a slug
@@ -999,7 +1017,9 @@ vendored as JSON Schema in `backend/tests/contracts/lead.submitted.v1.json`); no
 
 - **Send to advisor on an agency planner** (`/{slug}/plan`, a verified tenant assertion, never the bare path or the AA
   demo tenant, which keep the demo notice / 410 `b2b_only`): `assembly/handler.py _send_lead` + `assembly/leads.py`.
-  The form (`components/LeadForm.tsx`, `lib/leadForm.ts`) sends `lead` = name, e-mail, optional phone, party, optional
+  The form (`components/LeadForm.tsx`, `lib/leadForm.ts`; AA-1344: visible labels, an error text under each field that
+  needs a look with `aria-invalid` / `aria-describedby`, a refused send announces the count and focuses the first one)
+  sends `lead` = name, e-mail, optional phone, party, optional
   start date / budget band / message, contact consent (required) and marketing consent. The Lambda validates it (422
   `consent_required` / `invalid_lead` + field codes), reads the tenant's route from `catalog.v_tenant_tripplanner_v1`
   (CIS 390: `lead_channel` crm / webhook / email / none; AA-1160, CIS 474: crm only while the CRM listed the tenant

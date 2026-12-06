@@ -20,6 +20,9 @@ from datetime import date, datetime
 from typing import Any, Iterable, Optional
 
 from backend import config
+# The travel-month parser (re-exported: tenant_tours and the tests read catalog.months_from_text) and the country list's
+# filter facts (AA-1342) live in their own module.
+from backend.browse.tour_facets import MONTHS, add_tour_facets, months_from_text, tour_facets  # noqa: F401
 
 # Tours whose source is being retired stay reachable by URL (old links keep working) but are not
 # listed, featured or put in the sitemap.
@@ -32,7 +35,6 @@ TOP_TOURS_PER_COUNTRY = 12
 TOP_PLACES_PER_COUNTRY = 24
 GALLERY_PHOTOS_PER_COUNTRY = 12
 
-MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 
 def slugify(text: Optional[str]) -> str:
@@ -301,73 +303,6 @@ def _str_list(v: Any) -> list[str]:
                 out.append(item.strip())
         return out
     return []
-
-
-_MONTH_RE = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
-             r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?")
-_TOKEN_RE = re.compile(rf"\b({_MONTH_RE})\b|(\bto\b|\btill\b|\buntil\b|\bthrough\b|[-–—])", re.I)
-_ALL_YEAR_RE = re.compile(r"all[\s-]*year|year[\s-]*round|any\s*time|all\s+seasons", re.I)
-# Clause breaks; a negating word also starts a new clause ("October to April but avoid Tet").
-_CLAUSE_RE = re.compile(r"[.;,()\n]+|\s+(?=(?:but|except|excluding|avoid|avoiding|not)\b)", re.I)
-_NEGATED_RE = re.compile(r"^\s*(?:but\s+)?(?:avoid|avoiding|not|except|excluding)\b", re.I)
-
-
-def _clause_months(clause: str) -> set[int]:
-    """Months a clause names: single months and ranges (a range wraps the year end)."""
-    seq: list[Any] = []
-    for m in _TOKEN_RE.finditer(clause):
-        name, sep = m.group(1), m.group(2)
-        if name:
-            # "may" is a month only when written "May" (not the verb: "rain may fall").
-            if name.lower() == "may" and not name[0].isupper():
-                continue
-            seq.append(MONTHS.index(name[:3].lower()) + 1)
-        elif sep and seq and isinstance(seq[-1], int):
-            seq.append("-")
-    months: set[int] = set()
-    i = 0
-    while i < len(seq):
-        m = seq[i]
-        if isinstance(m, int) and i + 2 < len(seq) and seq[i + 1] == "-" and isinstance(seq[i + 2], int):
-            k, b = m, seq[i + 2]
-            while True:
-                months.add(k)
-                if k == b:
-                    break
-                k = k % 12 + 1
-            i += 3
-        else:
-            if isinstance(m, int):
-                months.add(m)
-            i += 1
-    return months
-
-
-def months_from_text(text: Optional[str]) -> Optional[set[int]]:
-    """Months (1-12) a free-text `best_time_to_go` covers, or None when it names no month.
-
-    Handles "October to April", "Oct - Mar", "Nov–Feb and Jul–Aug", "March, April and May",
-    "all year" / "year-round". A range wraps the year end (Nov to Feb = 11, 12, 1, 2). Clauses
-    that start with "avoid" / "not" / "except" / "excluding" remove their months instead
-    ("All year except July", "October to April, avoid June to August").
-    """
-    if not text:
-        return None
-    good: set[int] = set()
-    bad: set[int] = set()
-    all_year = False
-    for clause in _CLAUSE_RE.split(text):
-        if not clause or not clause.strip():
-            continue
-        if _NEGATED_RE.match(clause):
-            bad |= _clause_months(clause)
-        else:
-            all_year = all_year or bool(_ALL_YEAR_RE.search(clause))
-            good |= _clause_months(clause)
-    if all_year or (bad and not good):
-        good = set(range(1, 13))
-    months = good - bad
-    return months or None
 
 
 # AA-1040 (EU AI Act Art. 50(2), root ADR 0019 d19): the machine-readable mark of the AI-written catalog text. Every
@@ -843,8 +778,12 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     # Hero: a tour's own cover, else the first place photo of the gallery (taken before the
     # listed tours get their destination fallbacks, so a tour photo always wins).
     hero = next((c["cover_url"] for c in cards if c["cover_url"]), None) or (photos[0]["url"] if photos else None)
+    # AA-1342: every tour of the country (the page lists, filters and pages them all; the S300 audit found 12 of 81
+    # shown), each with its filter facts. Same reads as before: the cover fallback now runs over the whole list with
+    # the place rows already read (one destination-cover read for more ids), and `tours` stays the featured first page.
+    await fill_fallback_covers(cards, pool=pool, place_rows=place_rows)
+    add_tour_facets(cards, place_rows)
     top = cards[:TOP_TOURS_PER_COUNTRY]
-    await fill_fallback_covers(top, pool=pool, place_rows=place_rows)
     return {
         "country": name,
         "slug": cslug,
@@ -854,6 +793,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
         "top_activities": [a for a, _ in sorted(acts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
         "cover_url": hero,
         "tours": top,
+        "tour_list": cards,
         "places": places,
         "photos": photos,
     }

@@ -8,6 +8,7 @@
 
 import { CATALOG_CACHE_TAG, tenantCacheTag } from "./catalogPurge.ts";
 import { dayRangeFrom, type DayRange } from "./dayRange.ts";
+import { advisorDemoFrom } from "./advisorDemo.ts";
 import type {
   CountrySummary,
   DestinationPage,
@@ -133,8 +134,16 @@ export function getTenantTour(path: string, tenantId: string): Promise<Result<Te
 // AA-1223: the planner's trip-length range (CIS settings tripplanner.planner.days_min / days_max, CIS 516), cached like
 // the catalog reads (a settings change shows within CATALOG_REVALIDATE_S). Never fails: the default range otherwise.
 export async function getDayRange(): Promise<DayRange> {
+  return (await getPlannerSettings()).dayRange;
+}
+
+// AA-1264 (S306 review): the planner pages also read the hand-off switch (CIS setting tripplanner.handoff.advisor_demo)
+// from the same answer, so the planner's end action (Share on the AA demo, Send when live) follows the admin setting;
+// the build value NEXT_PUBLIC_ADVISOR_HANDOFF is the fallback when the answer is unreadable (lib/advisorDemo.ts).
+export async function getPlannerSettings(): Promise<{ dayRange: DayRange; advisorDemo: boolean }> {
   const res = await browseGet<unknown>(`/browse/planner-settings`);
-  return dayRangeFrom(res.ok ? res.data : null);
+  const body = res.ok ? res.data : null;
+  return { dayRange: dayRangeFrom(body), advisorDemo: advisorDemoFrom(body) };
 }
 
 export function getCountries(): Promise<Result<{ countries: CountrySummary[] }>> {

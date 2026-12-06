@@ -6,6 +6,7 @@
   "scripts": {
     "visual": "playwright test -c playwright.config.ts",
     "planner": "playwright test -c planner.config.ts",
+    "journey": "playwright test -c journey.config.ts",
     "summary": "node summary.mjs"
   },
   "devDependencies": {

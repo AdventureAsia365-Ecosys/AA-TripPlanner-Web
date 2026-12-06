@@ -9,7 +9,8 @@ Routes:
       and the read-only share / print view)
   GET /browse/routes?country=Nepal&days=10   (AA-674: whole-route proposals from real tours; days in the planner range)
       &tenant=<slug> on countries, routes and tour-route: an agency's planner, only the tours it sells (AA-1130)
-  GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 516 settings, for the pages)
+  GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 516 settings, for the pages;
+                                              AA-1264: + advisor_demo, the hand-off switch)
   GET /browse/tour-route?tour_id=<uuid>&source_id=<id>  (AA-812: one tour's whole route, for
       "Customise"; source_id, when known, resolves the current tour_id)
   GET /browse/catalog/tours?country=&min_days=&max_days=&month=&sort=&limit=&offset=
@@ -316,10 +317,13 @@ def days_range() -> tuple[int, int]:
 async def _routes_answer(path: str, query: dict, pool: Any) -> dict:
     """GET /browse/routes?country=&days=[&tenant=]: AA-674 whole-route proposals (AA-1130: an agency's own tours).
     AA-1223: ``days`` must lie in the planner's range (settings), the same range the pages offer; GET
-    /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages."""
+    /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages. AA-1264: and
+    ``advisor_demo`` (tripplanner.handoff.advisor_demo, the switch the hand-off Lambda obeys), so the planner's end
+    action (Share on the AA demo, Send when the hand-off is live) follows the admin setting, not a build-time env."""
     lo, hi = days_range()
     if _PLANNER_SETTINGS_RE.match(path):
-        return _resp(200, {"days_min": lo, "days_max": hi}, _SETTINGS_HEADERS)
+        demo = bool(settings.get(settings.ADVISOR_HANDOFF_DEMO))
+        return _resp(200, {"days_min": lo, "days_max": hi, "advisor_demo": demo}, _SETTINGS_HEADERS)
     country, days_raw = _one(query, "country"), _one(query, "days")
     if not country or not days_raw.isdigit() or not lo <= int(days_raw) <= hi:
         return _resp(400, {"error": f"country and days ({lo}-{hi}) required"}, _NO_STORE_HEADERS)
