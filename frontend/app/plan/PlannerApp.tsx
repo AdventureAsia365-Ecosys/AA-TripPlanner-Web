@@ -7,6 +7,7 @@ import FilterChips from "@/components/FilterChips";
 import TripPanel from "@/components/TripPanel";
 import TourListPane from "@/components/TourListPane";
 import PlanPrefill from "@/components/PlanPrefill";
+import { initialMobileView, showTripAfterPrefill, type MobileView } from "@/lib/plannerMobileView";
 import GuestResetNotice from "@/components/GuestResetNotice";
 import { TripProvider, useTrip, type PlanIntent } from "@/lib/useTrip";
 import { setPlannerTenant, type PlannerAgency } from "@/lib/plannerTenant";
@@ -106,11 +107,11 @@ function SideTabs({ tab, setTab }: { tab: SideTab; setTab: (t: SideTab) => void 
   );
 }
 
-function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "trip"; agency: HeaderAgency | null }) {
+function Layout({ intent, agency }: { intent: PlanIntent; agency: HeaderAgency | null }) {
   const { itinerary } = useTrip();
   const t = usePlannerT(PLANNER);
   const [isMobile, setIsMobile] = useState(false);
-  const [mobileView, setMobileView] = useState<"map" | "trip" | "chat">(initialMobileView);
+  const [mobileView, setMobileView] = useState<MobileView | "chat">(() => initialMobileView(intent));
   const [sideTab, setSideTab] = useState<SideTab>("trip");
   // AA-1041: the chat panel mounts on its first opening and stays mounted after (see PlanChat above).
   const [chatOpened, setChatOpened] = useState(false);
@@ -126,9 +127,10 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
   // AA-1041: the map is mounted (and its chunk fetched) after the first paint, when the main thread is idle.
   const [mapWanted, setMapWanted] = useState(false);
   useEffect(() => whenIdle(() => setMapWanted(true)), []);
-  // From a tour page (AA-1264: "Customise this trip" too): once its route is pinned, show the trip.
+  // From a tour page (AA-1264: "Customise this trip" too): the phone opens on the map, where the tour prompt shows;
+  // once its route is pinned, show the trip (lib/plannerMobileView.ts).
   const onPrefilled = () => {
-    if (initialMobileView === "trip") setMobileView("trip");
+    if (showTripAfterPrefill(intent)) setMobileView("trip");
   };
   const mapArea = (
     <>
@@ -277,12 +279,6 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
   );
 }
 
-// AA-1264 (S300 UI audit T6): a phone that arrives with a tour ("Customise this trip" or "Ask an advisor" on a tour
-// page) opens on the trip, the map one tap away; the bare planner opens on the map.
-function initialMobileView(intent: PlanIntent): "map" | "trip" {
-  return intent.ask || intent.tourId || intent.sourceId ? "trip" : "map";
-}
-
 // The agency bar of a /{slug} planner, and the agency whose words and legal pages it shows (AA-1115,
 // components/BrandContext.tsx): an agency's planner only; AA's own planner and the AA-hosted demo tenant keep
 // Adventure Asia's (the demo tenant still has the agency bar with its own trading name, AA-1094).
@@ -331,7 +327,7 @@ export default function PlannerApp({
     <PlannerLangProvider lang={lang}>
       <BrandProvider agency={brandSlug ? agencyName : null} agencySlug={brandSlug} lang={lang}>
         <TripProvider initialIntent={intent}>
-          <Layout initialMobileView={initialMobileView(intent)} agency={headerAgency} />
+          <Layout intent={intent} agency={headerAgency} />
           <GuestResetNotice />
         </TripProvider>
       </BrandProvider>
