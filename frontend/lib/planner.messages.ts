@@ -37,6 +37,8 @@ export const PLANNER = defineMessages(
     loadingChat: "Loading the chat",
     explore: "Explore",
     chat: "Chat",
+    // AA-1264: the phone's bottom bar (Explore / Your trip / Chat)
+    plannerViews: "Planner views",
     // components/Header.tsx (the agency bar)
     tripPlanner: "Trip Planner",
     skipToPlanner: "Skip to the planner",
@@ -57,6 +59,7 @@ export const PLANNER = defineMessages(
     loadingChat: "Đang tải khung trò chuyện",
     explore: "Khám phá",
     chat: "Trò chuyện",
+    plannerViews: "Chế độ xem",
     tripPlanner: "Lập kế hoạch chuyến đi",
     skipToPlanner: "Bỏ qua tới phần lập kế hoạch",
     legalAndDisplay: "Pháp lý và hiển thị",
@@ -135,6 +138,8 @@ export const TRIP = defineMessages(
     sendTo: (agency: string) => `Send to ${agency}`,
     sendToAdvisor: "Send to an advisor",
     confirmsLogistics: "An advisor confirms logistics before anything is booked.",
+    // AA-1264: under "Share this trip" on the AA demo (no advisor hand-off there)
+    shareWithAgency: "Share the link with your travel agency: they plan the details and book the trip with you.",
     poweredBy: "Powered by",
     yourAgency: "your travel agency",
   },
@@ -205,6 +210,7 @@ export const TRIP = defineMessages(
     sendTo: (agency: string) => `Gửi cho ${agency}`,
     sendToAdvisor: "Gửi cho chuyên viên tư vấn",
     confirmsLogistics: "Chuyên viên tư vấn xác nhận mọi chi tiết trước khi đặt dịch vụ.",
+    shareWithAgency: "Gửi liên kết cho đại lý du lịch của bạn: họ lo các chi tiết và đặt chuyến đi cùng bạn.",
     poweredBy: "Vận hành bởi",
     yourAgency: "đại lý du lịch của bạn",
   },
@@ -436,6 +442,9 @@ export const SHARE = defineMessages(
     title: "My trip",
     share: "Share link",
     print: "Print view",
+    // AA-1264: the trip panel's primary action on the AA demo (components/ShareTrip.tsx variant "primary")
+    sharePrimary: "Share this trip",
+    printPdf: "Print or save as PDF",
     copied: "Link copied. Anyone with it sees this trip and cannot change it.",
     copyFailed: "We couldn't copy the link. Open the print view and copy its address instead.",
     readOnly: "A read-only link: it shows the places of this trip, nothing about you.",
@@ -444,6 +453,8 @@ export const SHARE = defineMessages(
     title: "Chuyến đi của tôi",
     share: "Chia sẻ liên kết",
     print: "Bản in",
+    sharePrimary: "Chia sẻ chuyến đi",
+    printPdf: "In hoặc lưu PDF",
     copied: "Đã sao chép liên kết. Ai có liên kết đều xem được chuyến đi này nhưng không sửa được.",
     copyFailed: "Chúng tôi chưa sao chép được liên kết. Hãy mở bản in và sao chép địa chỉ của nó.",
     readOnly: "Liên kết chỉ để xem: chỉ hiện các địa điểm của chuyến đi, không có thông tin về bạn.",
@@ -540,12 +551,13 @@ export const PREFILL = defineMessages(
     confirm: (tour: string, days: string) => `Add ${tour} (${days}) to your current trip?`,
     addItsRoute: "Add its route",
     notNow: "Not now",
-    applied: (tour: string, places: boolean) =>
+    // AA-1264: `share` = the planner ends on "Share this trip" (the AA demo, lib/advisorDemo.ts plannerEndAction)
+    applied: (tour: string, places: boolean, share: boolean) =>
       `${tour} is on your trip${places ? ", built from its places and our experiences there" : ""}. Make it yours, ` +
-      "then send it to an advisor.",
-    missing: (tour: string, country: string, days: string | null) =>
+      (share ? "then share it." : "then send it to an advisor."),
+    missing: (tour: string, country: string, days: string | null, share: boolean) =>
       `${tour} isn't on the planner map yet. We've set ${country}${days ? ` and ${days}` : ""} in the route finder — ` +
-      "pick a route, or send this tour to an advisor to tailor it.",
+      (share ? "pick a route to start from." : "pick a route, or send this tour to an advisor to tailor it."),
     thisTourCap: "This tour",
     itsCountry: "its country",
     dayN: (n: number) => `Day ${n}`,
@@ -557,12 +569,12 @@ export const PREFILL = defineMessages(
     confirm: (tour: string, days: string) => `Thêm ${tour} (${days}) vào chuyến đi hiện tại?`,
     addItsRoute: "Thêm tuyến",
     notNow: "Để sau",
-    applied: (tour: string, places: boolean) =>
+    applied: (tour: string, places: boolean, share: boolean) =>
       `${tour} đã có trong chuyến đi${places ? ", dựng từ các địa điểm của tour và trải nghiệm ở đó" : ""}. Hãy ` +
-      "chỉnh theo ý bạn rồi gửi cho chuyên viên tư vấn.",
-    missing: (tour: string, country: string, days: string | null) =>
+      (share ? "chỉnh theo ý bạn rồi chia sẻ." : "chỉnh theo ý bạn rồi gửi cho chuyên viên tư vấn."),
+    missing: (tour: string, country: string, days: string | null, share: boolean) =>
       `${tour} chưa có trên bản đồ. Chúng tôi đã chọn sẵn ${country}${days ? ` và ${days}` : ""} trong công cụ tìm ` +
-      "tuyến — hãy chọn một tuyến, hoặc gửi tour này cho chuyên viên tư vấn để điều chỉnh.",
+      (share ? "tuyến — hãy chọn một tuyến để bắt đầu." : "tuyến — hãy chọn một tuyến, hoặc gửi tour này cho chuyên viên tư vấn để điều chỉnh."),
     thisTourCap: "Tour này",
     itsCountry: "quốc gia của tour",
     dayN: (n: number) => `Ngày ${n}`,

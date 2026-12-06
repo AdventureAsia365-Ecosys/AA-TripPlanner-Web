@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEMO_NOTICE, isAdvisorDemo, isB2bOnly } from "./advisorDemo.ts";
+import { DEMO_NOTICE, isAdvisorDemo, isB2bOnly, plannerEndAction } from "./advisorDemo.ts";
 
 const src = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
@@ -38,4 +38,28 @@ test("TripPanel answers the demo before calling send and renders the notice", ()
   assert.match(handler, /if \(res\.demo\)/);
   assert.match(panel, /data-testid="advisor-demo-notice"/);
   assert.match(src("lib/useTrip.tsx"), /if \(isB2bOnly\(code, body\)\) return \{ ok: false, needsRegistration: false, demo: true \};/);
+});
+
+// AA-1264 (S300 UI audit T1, T6, J1): on the AA demo the planner ends on "Share this trip", never on the demo dead end.
+test("the AA demo ends on Share; an agency planner or a live hand-off ends on Send", () => {
+  assert.equal(plannerEndAction(false, true), "share");
+  assert.equal(plannerEndAction(true, true), "send");
+  assert.equal(plannerEndAction(false, false), "send");
+  assert.equal(plannerEndAction(true, false), "send");
+});
+
+test("TripPanel renders Share as the footer's primary on the AA demo and keeps the inline block for an agency", () => {
+  const panel = src("components/TripPanel.tsx");
+  assert.match(panel, /const endAction = plannerEndAction\(isAgencyPlanner\(agencySlug\)\);/);
+  assert.match(panel, /\{endAction === "send" && <ShareTrip \/>\}/);
+  assert.match(panel, /\{endAction === "share" \? \(\s*<ShareTrip variant="primary" \/>/);
+  const share = src("components/ShareTrip.tsx");
+  assert.match(share, /t\("sharePrimary"\)/);
+  assert.match(share, /min-h-11 w-full/, "a full-width button at least 44 px tall, not the 26 px pill");
+  // A phone arriving from a tour page opens on the trip (T6), and the bottom bar says which view shows.
+  const app = src("app/plan/PlannerApp.tsx");
+  assert.match(app, /return intent\.ask \|\| intent\.tourId \|\| intent\.sourceId \? "trip" : "map";/);
+  assert.equal((app.match(/aria-pressed=\{mobileView === "(map|trip|chat)"\}/g) ?? []).length, 3);
+  // The prefill note says "share it" on the AA demo.
+  assert.match(src("components/PlanPrefill.tsx"), /t\("applied", st\.name, st\.places, share\)/);
 });

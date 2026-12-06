@@ -126,7 +126,7 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
   // AA-1041: the map is mounted (and its chunk fetched) after the first paint, when the main thread is idle.
   const [mapWanted, setMapWanted] = useState(false);
   useEffect(() => whenIdle(() => setMapWanted(true)), []);
-  // "Ask an advisor" from a tour page: once its route is pinned, show the trip (send button).
+  // From a tour page (AA-1264: "Customise this trip" too): once its route is pinned, show the trip.
   const onPrefilled = () => {
     if (initialMobileView === "trip") setMobileView("trip");
   };
@@ -223,10 +223,13 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
         </section>
       </main>
 
-      {/* Bottom toggle */}
-      <nav className="flex border-t border-k-line bg-k-card">
+      {/* Bottom toggle. AA-1264 (S300 audit T6): each button says which view is showing (aria-pressed). */}
+      <nav aria-label={t("plannerViews")} className="flex border-t border-k-line bg-k-card">
         <button
+          type="button"
           onClick={() => setMobileView("map")}
+          aria-pressed={mobileView === "map"}
+          data-testid="mobile-map-tab"
           className={`aa-focus flex-1 py-3 text-sm font-semibold transition ${
             mobileView === "map"
               ? "bg-k-accent-tint text-k-accent-deep"
@@ -237,7 +240,10 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
           {t("explore")}
         </button>
         <button
+          type="button"
           onClick={() => setMobileView("trip")}
+          aria-pressed={mobileView === "trip"}
+          data-testid="mobile-trip-tab"
           className={`aa-focus relative flex-1 py-3 text-sm font-semibold transition ${
             mobileView === "trip"
               ? "bg-k-accent-tint text-k-accent-deep"
@@ -253,7 +259,9 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
           )}
         </button>
         <button
+          type="button"
           onClick={() => showMobileView("chat")}
+          aria-pressed={mobileView === "chat"}
           data-testid="mobile-chat-tab"
           className={`aa-focus flex-1 py-3 text-sm font-semibold transition ${
             mobileView === "chat"
@@ -267,6 +275,12 @@ function Layout({ initialMobileView, agency }: { initialMobileView: "map" | "tri
       </nav>
     </div>
   );
+}
+
+// AA-1264 (S300 UI audit T6): a phone that arrives with a tour ("Customise this trip" or "Ask an advisor" on a tour
+// page) opens on the trip, the map one tap away; the bare planner opens on the map.
+function initialMobileView(intent: PlanIntent): "map" | "trip" {
+  return intent.ask || intent.tourId || intent.sourceId ? "trip" : "map";
 }
 
 // The agency bar of a /{slug} planner, and the agency whose words and legal pages it shows (AA-1115,
@@ -317,7 +331,7 @@ export default function PlannerApp({
     <PlannerLangProvider lang={lang}>
       <BrandProvider agency={brandSlug ? agencyName : null} agencySlug={brandSlug} lang={lang}>
         <TripProvider initialIntent={intent}>
-          <Layout initialMobileView={intent.ask ? "trip" : "map"} agency={headerAgency} />
+          <Layout initialMobileView={initialMobileView(intent)} agency={headerAgency} />
           <GuestResetNotice />
         </TripProvider>
       </BrandProvider>

@@ -44,6 +44,7 @@ import GeocodeAttribution from "./GeocodeAttribution";
 import { useStopSync, useTrip } from "@/lib/useTrip";
 import DestinationPopup from "./DestinationPopup";
 import { markerLabel, markerOf, markerStops } from "@/lib/stopSync";
+import { tripFrameDecision } from "@/lib/tripFrame";
 
 const SOURCE_ID = "destinations";
 // AA-847 slice 6d (owner decision S246, D1): rivers, roads and trails are drawn as lines (unclustered, deduped by id),
@@ -80,6 +81,7 @@ export default function MapView() {
     focusDestination,
     previewCountry,
     routePreview,
+    ready: tripReady,
   } = useTrip();
   // AA-1041: the hover / selection sync has its own context (lib/useTrip.tsx), so a hover re-renders only its readers.
   const { activeStopId, selectedStop, hoverStop, selectStop } = useStopSync();
@@ -670,6 +672,23 @@ export default function MapView() {
     // a river result frames its whole bbox
     engineRef.current?.fitTo(searchResults.map(frameOf), { padding: 80, maxZoom: 9, durationMs: 600 });
   }, [searchResults, setSourceData, mapReady]);
+
+  // AA-1264 (S300 UI audit T8): a planner opened with a saved trip frames that trip's stops once (lib/tripFrame.ts),
+  // instead of the whole of Asia; a country in the URL or a search keeps its own framing, a later edit moves nothing.
+  const tripFramedRef = useRef(false);
+  useEffect(() => {
+    const stops = planTrip(itinerary).stops.map((p) => p.coord);
+    const decision = tripFrameDecision({
+      ready: mapReady && tripReady,
+      decided: tripFramedRef.current,
+      stops: stops.length,
+      country: filters.country,
+      searching: searchResults !== null,
+    });
+    if (decision === "wait") return;
+    tripFramedRef.current = true;
+    if (decision === "frame") engineRef.current?.fitTo(stops, { padding: 80, maxZoom: 8, durationMs: 700 });
+  }, [itinerary, mapReady, tripReady, filters.country, searchResults]);
 
   // Draw the trip path (day-ordered line + numbered stops) from the itinerary.
   // AA-847 slice 6d: a river / road / trail day is not a stop; its stretch between the two stops is a gold "feature"

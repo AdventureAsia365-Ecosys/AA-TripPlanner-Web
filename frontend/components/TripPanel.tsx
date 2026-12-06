@@ -19,7 +19,7 @@ import { parseNarration } from "@/lib/narration";
 import { useBrand } from "@/components/BrandContext";
 import type { NarrationSource } from "@/lib/brand";
 import { reasonText, stopLabel, unavailableBanner } from "@/lib/availability";
-import { ADVISOR_HANDOFF_DEMO, DEMO_NOTICE } from "@/lib/advisorDemo";
+import { ADVISOR_HANDOFF_DEMO, DEMO_NOTICE, plannerEndAction } from "@/lib/advisorDemo";
 import LeadForm from "@/components/LeadForm";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { plannerAgency, plannerTenant } from "@/lib/plannerTenant";
@@ -86,6 +86,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
   const agencySlug = plannerTenant();
   const agency = isAgencyPlanner(agencySlug) ? plannerAgency() : null;
   const agencyName = agency?.name || t("yourAgency");
+  // AA-1264 (S300 UI audit T1): the AA demo ends on "Share this trip" (the footer's primary button); an agency's
+  // planner ends on "Send to {agency}" and keeps the share link as the small block above the days.
+  const endAction = plannerEndAction(isAgencyPlanner(agencySlug));
   // AA-1115: the words and legal links of this page's brand (an agency's own, or Adventure Asia's).
   const { copy, legal } = useBrand();
   const badge = copy.poweredBy(agency?.brandingBadge ?? false);
@@ -324,8 +327,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
               </div>
             </div>
 
-            {/* AA-1041 (R7 item 6): a read-only link to the trip, and its print view. */}
-            <ShareTrip />
+            {/* AA-1041 (R7 item 6): a read-only link to the trip, and its print view. AA-1264: on the AA demo it is the
+                footer's primary action instead (below). */}
+            {endAction === "send" && <ShareTrip />}
 
             <RoutePlanner compact />
 
@@ -591,7 +595,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
                 {sentMsg}
               </p>
             )}
-            {showLead && !sent ? (
+            {endAction === "share" ? (
+              <ShareTrip variant="primary" />
+            ) : showLead && !sent ? (
               <LeadForm
                 agency={agencyName}
                 onSend={sendLead}
@@ -669,8 +675,8 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
                 </button>
               </div>
             )}
-            <p className="mt-2 text-center text-[11px] text-k-muted">
-              {t("confirmsLogistics")}
+            <p className="mt-2 text-center text-xs text-k-muted">
+              {endAction === "share" ? t("shareWithAgency") : t("confirmsLogistics")}
             </p>
             {/* BO-8 (root ADR 0019 b8): the "Powered by" badge only when the agency's tp.branding flag is on (off by
                 default; lib/brand.ts poweredBy); small, nofollow, never inside an AI text block. */}

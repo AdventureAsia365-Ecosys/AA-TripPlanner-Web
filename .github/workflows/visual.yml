@@ -130,6 +130,13 @@ jobs:
         if: always() && steps.reach.outputs.ok == 'true' && inputs.pages == ''
         run: npx playwright test -c planner.config.ts
 
+      # AA-1264: journey J1 (home → country → tour → "Customise this trip" → "Share this trip") in at most 5 taps at
+      # 1440 and 390. Catalog pages are the deployment's own (read only); every /api/trip call is mocked by the spec, so
+      # it writes no trip. Report-only like the captures; results/journey-<viewport>.json has the taps per step.
+      - name: Journey J1 (e2e/visual/journey.spec.ts)
+        if: always() && steps.reach.outputs.ok == 'true' && inputs.pages == ''
+        run: npx playwright test -c journey.config.ts
+
       - name: Summary
         if: always() && steps.reach.outputs.ok == 'true'
         run: |
@@ -148,5 +155,6 @@ jobs:
           path: |
             e2e/visual/results/shots/*.png
             e2e/visual/results/report.json
+            e2e/visual/results/journey-*.json
           if-no-files-found: warn
           retention-days: 14

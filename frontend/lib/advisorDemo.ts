@@ -23,3 +23,15 @@ export const DEMO_NOTICE = {
     "Trips are planned and booked with travel agencies, so trips are not sent to an advisor from here and no " +
     "contact details are collected. Keep shaping the trip on the map; your travel agency can book it.",
 };
+
+// AA-1264 (S300 UI audit T1, J1): the planner's end action. On the AA demo (the bare /plan and the AA-hosted demo
+// tenant, while the hand-off is the demo above) "Send to an advisor" was the full-width primary button and a dead end:
+// it only showed DEMO_NOTICE, and the action that works, the read-only share link, was a small pill. There the end
+// action is "Share this trip" (the trip panel's primary button, components/ShareTrip.tsx variant "primary"). An agency
+// tenant's planner keeps "Send to {agency}" (the real lead form), and so does a build with the hand-off live.
+export type PlannerEndAction = "share" | "send";
+
+/** The trip panel's primary action: `send` on an agency tenant's planner or with the hand-off live, else `share`. */
+export function plannerEndAction(agencyPlanner: boolean, demo: boolean = ADVISOR_HANDOFF_DEMO): PlannerEndAction {
+  return !agencyPlanner && demo ? "share" : "send";
+}

@@ -13,6 +13,9 @@ import { fetchTourRoute } from "@/lib/api";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { PREFILL, formatDaysIn } from "@/lib/planner.messages";
 import type { RouteProposal, TourRouteFallback } from "@/lib/types";
+import { plannerEndAction } from "@/lib/advisorDemo";
+import { isAgencyPlanner } from "@/lib/leadForm";
+import { plannerTenant } from "@/lib/plannerTenant";
 
 // Once the prompt is answered (route added, "Not now", "OK"), drop the tour params from the URL so a
 // reload of the restored trip does not ask again. Other params (country, days) stay.
@@ -41,6 +44,8 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
   const lang = usePlannerLang();
   const formatDays = (n: number) => formatDaysIn(n, lang);
   const [st, setSt] = useState<State>({ s: "idle" });
+  // AA-1264: on the AA demo the trip ends on "Share this trip", so the notes say "share it", not "send it to an advisor".
+  const share = plannerEndAction(isAgencyPlanner(plannerTenant())) === "share";
   const started = useRef(false);
 
   const apply = async (p: RouteProposal) => {
@@ -91,7 +96,7 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
         )}
         {st.s === "applied" && (
           <p>
-            {t("applied", st.name, st.places)}{" "}
+            {t("applied", st.name, st.places, share)}{" "}
             <button onClick={close} className="aa-focus text-k-muted underline">{t("ok")}</button>
           </p>
         )}
@@ -100,7 +105,7 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
             <p>
               {t("missing", st.tour?.title || t("thisTourCap"), st.tour?.country ?? intent.country ?? t("itsCountry"),
                 st.tour?.duration_days ?? intent.days
-                  ? formatDays((st.tour?.duration_days ?? intent.days) as number) : null)}
+                  ? formatDays((st.tour?.duration_days ?? intent.days) as number) : null, share)}
             </p>
             {st.tour && st.tour.days.length > 0 && (
               <ol className="mt-1.5 max-h-32 overflow-y-auto border-t border-k-line pt-1.5 text-[11px] text-k-muted">
