@@ -20,8 +20,8 @@ const PRIMARY =
   "aa-focus inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-k-accent px-3 py-2.5 text-sm " +
   "font-semibold text-k-on-accent shadow-aa-sm transition hover:brightness-95";
 const SECONDARY =
-  "aa-focus inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-k-line px-3 py-2 " +
-  "text-sm font-semibold text-k-ink transition hover:border-k-accent-border";
+  "aa-focus inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-k-line px-3 py-2 " +
+  "text-xs font-semibold text-k-ink transition hover:border-k-accent-border";
 
 export default function ShareTrip({ variant = "inline" }: { variant?: "inline" | "primary" } = {}) {
   const { itinerary, customDays } = useTrip();
@@ -51,7 +51,8 @@ export default function ShareTrip({ variant = "inline" }: { variant?: "inline" |
   if (variant === "primary") {
     return (
       <div className="tp-no-print" data-testid="share-trip">
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        {/* The primary on its own row (the panel is 25rem wide), the print view under it. */}
+        <div className="grid gap-2">
           <button type="button" onClick={() => void copy()} data-testid="share-copy" className={PRIMARY}>
             <Icon name="share" className="h-4 w-4" />
             {t("sharePrimary")}
