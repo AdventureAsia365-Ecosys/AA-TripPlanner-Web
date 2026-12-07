@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.23.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.22.0...v0.23.0) (2026-12-06)
+
+
+### Features
+
+* clean traveller content - no heading rows in Included, place's own country on fallback covers, deterministic country covers ([#348](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/348)) ([6570061](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/657006119f6c8fb279456d315d84ce3779d0f5c4))
+* kit scale rules and axe in the public visual run, both only shrink ([#349](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/349)) ([fb00b03](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/fb00b030d67722dae5804a042ce155dc6e605a4b))
+* share as the planner's end action on the AA demo, full country tour list, readable agency lead form ([#344](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/344)) ([aa18d37](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/aa18d37a63020a7a99df216e92417084fee594b2))
+* TripPlanner answers from acc1 when acc3 refuses, US profiles only, fail-closed connection share, failover drill op ([#347](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/347)) ([8c789c8](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/8c789c87c699fc760780ad21149066f42d67de8a))
+
+
+### Bug Fixes
+
+* frame the trip map below the filter panel so no stop hides under it ([#350](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/350)) ([06a1803](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/06a1803c5154d60ff3512893dee196abf19e8bda))
+
 ## [0.22.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.21.0...v0.22.0) (2026-12-05)
 
 
