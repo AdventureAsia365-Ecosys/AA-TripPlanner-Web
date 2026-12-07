@@ -115,3 +115,14 @@ def _fresh_spend_bell():
     spend_bell.clear()
     yield
     spend_bell.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_country_places_cache():
+    """S307 (AA-1209): the destination page's place rows are kept per country in the process (module globals); every
+    test starts with none, so a page built by one test never answers another test's fake pool."""
+    from backend.browse import place_cache
+
+    place_cache.reset()
+    yield
+    place_cache.reset()

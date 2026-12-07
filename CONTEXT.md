@@ -421,7 +421,17 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   best score; never the query text) as a content-gap signal.
   `/browse/stops?ids=<component uuid>,…` (≤ 50, AA-1041) serves the planner's stops by id with their place photo
   (`catalog.v_tour_component` joined to `catalog.v_destination`, `cover_photo_path` as the CIS photo URL), no point,
-  CDN-cacheable: the trip panel's photos and icons and the share view read it.
+  CDN-cacheable: the trip panel's photos and icons and the share view read it. Since S307 (AA-1209) the found
+  components' destination ids reach the security_barrier `v_destination` as `= ANY (InitPlan)`, so it builds only
+  those destinations (before: every destination's photo summary per call), with a custom plan and no JIT
+  (`fetch_place_read`, like the other place reads).
+  **Country page place cache (S307, AA-1209, S300 capacity decision D3):** the country page's one
+  `catalog.v_tour_place` read (`COUNTRY_PLACES_SQL`, the slowest browse statement: its cost is inside the CIS view)
+  is kept per country in the Lambda process (`backend/browse/place_cache.py`): reused while the country's listed tours
+  (`tour_id`, `updated_at`, `text_updated_at`, `published_at` from the page's own tour read, no extra query) are
+  unchanged, for at most 30 minutes (the pages' ISR window; covers place-pipeline and destination edits, which move no
+  tour row), at most 32 countries (least recently used dropped). A CIS lifecycle event changes the tour set, so the
+  AA-987 purge's refetch reads the view again.
 - **assembly Lambda** — **stateful**, owns all trip mutations, and is the only side that calls
   **Claude**. Building/AI-narrating a trip is a write that also incurs model cost, so it is
   deliberately isolated from the cacheable read path. Keep anything that writes trip state or
