@@ -20,6 +20,7 @@ from datetime import date, datetime
 from typing import Any, Iterable, Optional
 
 from backend import config
+from backend.browse import place_cache
 # The travel-month parser (re-exported: tenant_tours and the tests read catalog.months_from_text) and the country list's
 # filter facts (AA-1342) live in their own module.
 from backend.browse.tour_facets import MONTHS, add_tour_facets, months_from_text, tour_facets  # noqa: F401
@@ -680,7 +681,10 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
         return None
     cards = sort_cards([_card(r) for r in rows], "featured")
     days = [c["duration_days"] for c in cards if c["duration_days"]]
-    place_rows = await fetch_place_read(pool, COUNTRY_PLACES_SQL, [c["tour_id"] for c in cards])
+    # S307 (AA-1209): kept per country while the listed tours are unchanged, at most place_cache.TTL_S
+    place_rows = await place_cache.country_places(
+        cslug, place_cache.marker(rows),
+        lambda: fetch_place_read(pool, COUNTRY_PLACES_SQL, [c["tour_id"] for c in cards]))
     geo_rows = [r for r in place_rows if r["lat"] is not None and r["lng"] is not None]
     places = aggregate_places(geo_rows)
     ids = [p["destination_id"] for p in places]

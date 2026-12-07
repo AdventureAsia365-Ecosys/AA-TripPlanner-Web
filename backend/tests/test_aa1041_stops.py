@@ -16,12 +16,42 @@ B = "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e"
 
 
 class _Pool:
+    """Answers any fetch with ``rows``; records every statement (S307: the read runs through fetch_place_read, so
+    acquire / transaction / the two SET LOCAL statements are part of the call)."""
+
     def __init__(self, rows=()):
-        self.rows, self.sql = list(rows), []
+        self.rows, self.sql, self.setup = list(rows), [], []
 
     async def fetch(self, query, *args):
         self.sql.append((query, args))
         return self.rows
+
+    async def execute(self, query, *args):
+        self.setup.append(query)
+        return "SET"
+
+    def transaction(self):
+        pool = self
+
+        class _Txn:
+            async def __aenter__(self):
+                pool.setup.append("BEGIN")
+
+            async def __aexit__(self, *a):
+                pool.setup.append("END")
+                return False
+        return _Txn()
+
+    def acquire(self):
+        pool = self
+
+        class _Ctx:
+            async def __aenter__(self):
+                return pool
+
+            async def __aexit__(self, *a):
+                return False
+        return _Ctx()
 
 
 def _row(cid, name, photo):
@@ -48,8 +78,21 @@ async def test_stops_read_the_catalog_join_and_build_photo_urls():
     assert by[A]["activity"] == "cultural_heritage" and by[A]["source_day_index"] == 2
     assert not {"lat", "lng", "bbox"} & set(by[A])                          # no point: the share view draws no map
     sql, args = pool.sql[0]
+    assert sql == stops_mod.STOPS_SQL
     assert "catalog.v_tour_component" in sql and "catalog.v_destination" in sql
     assert args == ([A, B],)                                                # deduplicated, lower-cased, sorted
+    # S307: custom plan, no JIT, both scoped to the read's own transaction (the catalog's other place reads)
+    assert pool.setup == ["BEGIN", "SET LOCAL plan_cache_mode = force_custom_plan", "SET LOCAL jit = off", "END"]
+
+
+def test_stops_sql_reads_the_destinations_by_the_components_keys():
+    """S307 (C4.3 W50 finding 1): the components are read once (a CTE) and v_destination is filtered by their
+    destination ids as `= ANY (ARRAY(subquery))`, a value known before the security_barrier view runs, so the view
+    builds only those destinations. The real plan is checked in test_s307_browse_reads_pg.py."""
+    sql = " ".join(stops_mod.STOPS_SQL.split())
+    assert "WITH c AS MATERIALIZED (" in sql and "WHERE c.component_id = ANY($1::uuid[])" in sql
+    assert "WHERE d.destination_id = ANY (ARRAY(SELECT k.destination_id FROM c k))" in sql
+    assert sql.count("catalog.v_tour_component") == 1 and sql.count("catalog.v_destination") == 1
 
 
 @pytest.mark.parametrize("query", [{}, {"ids": "not-a-uuid"},
@@ -58,7 +101,7 @@ async def test_stops_refuse_bad_ids_without_a_query(query):
     pool = _Pool()
     resp = await h.route("GET", "/browse/stops", query, pool=pool)
     assert resp["statusCode"] == 400 and resp["headers"]["cache-control"] == "no-store"
-    assert pool.sql == []
+    assert pool.sql == [] and pool.setup == []
 
 
 async def test_stops_of_tours_no_longer_served_are_absent():
