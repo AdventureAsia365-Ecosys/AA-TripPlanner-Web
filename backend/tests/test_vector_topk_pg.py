@@ -268,50 +268,62 @@ async def test_the_similarity_floor_drops_the_low_similarity_destinations(db):
     assert none["destinations"] == [] and none["match"] == "none"
 
 
-# AA-995: how far the HNSW answer may sit from the exact one. The fixture's top destinations of a query are packed
-# into a narrow band (ranks 2-10 often span ~0.01-0.02 of cosine distance, neighbours ~0.0005 apart), so an
-# approximate scan that misses a destination's best component, or skips one destination, reorders near neighbours.
-# Measured on fresh index builds (S257, local PostgreSQL 16): pgvector 0.8.7 (CI's major line) 2000 cases, worst
-# rank-by-rank excess 0.0005, never fewer than 9 of the exact top 10; pgvector 0.6.0 (no iterative scan) worst ~0.006,
-# once 8 of 10. A broken index (arbitrary rows) breaks both bounds by far.
-HNSW_RANK_DISTANCE_TOLERANCE = 0.01
+# AA-995 / AA-1209: what "the index keeps the top destinations" means, as bounds that hold on every index build.
+# HNSW is approximate and pgvector draws node levels at random, so every build of the template database is a different
+# graph. The usual miss: a destination's best component is not among the k rows of a pass, so the destination is ranked
+# by its second-best component. It stays in the top 10 but moves down by the gap between those two distances, which
+# nothing bounds (fixture: up to ~0.02 of cosine distance). The rank-by-rank distance bound of AA-995 (0.01) measured
+# exactly that gap and failed main CI on 07/12/2026 (season=4: 0.0184, every true top-10 destination still present).
+# Measured on the CI pair (PostgreSQL 15.20 + pgvector 0.8.7, local; 150 fresh incremental index builds x the 12 cases
+# the index serves = 1,800 cases; implementation note AA-1209-hnsw-topk-test.md): the old bound failed 3 times; the
+# bounds below never: top-10 hits never below 9, no top-10 destination beyond the exact 11th, never fewer than 56 of
+# the 60 shared. A broken index (arbitrary rows) fails them by far.
 HNSW_TOP = 10
-HNSW_MIN_TOP_HITS = 8
+HNSW_MIN_TOP_HITS = 8       # of the exact top 10 (ties with the 10th count); measured: never below 9
+HNSW_TOP_POOL = 20          # every destination of the index's top 10 is in the exact top 20; measured: 11
+HNSW_MIN_OVERLAP = 0.9      # of the 60 destinations (54); measured: never below 56
 
 
 async def test_search_through_the_hnsw_index_keeps_the_top_destinations(db, caplog):
-    """HNSW is approximate: through the index the top destinations still match the exact answer up to near ties
-    (these fixtures are random 256-d clusters, harder for HNSW than real embeddings). The index graph differs on
-    every build (pgvector draws node levels at random), so the check is on distances, never on exact list order:
-      * at every rank of the top 10, the destination found through the index is, by its exact best distance, at
-        most HNSW_RANK_DISTANCE_TOLERANCE worse than the exact answer's destination at that rank;
-      * at least HNSW_MIN_TOP_HITS of the top 10 are true top-10 destinations (ties at the 10th distance count);
-      * 90 % of the 60 destinations are shared.
-    hnsw.ef_search cannot be raised from the test: ranked_destinations sets it transaction-locally per pass
-    (400 for k=200, the pgvector maximum 1000 for k=1000), which overrides a session or SET LOCAL value."""
+    """Through the HNSW index the answer is the exact answer up to the index's recall, on every index build:
+      * the same number of destinations, each one the filter allows, each with its exact component count (the count
+        never goes through the index);
+      * at least HNSW_MIN_TOP_HITS of the top 10 are true top-10 destinations (a destination tied with the exact 10th
+        counts), and none of the top 10 is outside the exact top HNSW_TOP_POOL;
+      * HNSW_MIN_OVERLAP of the 60 destinations are shared.
+    No bound on the order inside the top 10 (see the constants). The unfiltered search must be served by the index
+    (log "via topk:"), otherwise this would compare exact with exact. hnsw.ef_search cannot be raised from the test:
+    ranked_destinations sets it transaction-locally per pass (400 for k=200, the pgvector maximum 1000 for k=1000),
+    which overrides a session or SET LOCAL value."""
     conn, ctx = db
     await conn.execute("SET enable_seqscan = off")
     await conn.execute("SET enable_bitmapscan = off")
     caplog.set_level("INFO", logger=search_mod.__name__)
     for q in ctx["queries"]:
         for f in FILTER_CASES:
-            # exact best distance of every destination the filter allows (any of them may come back via the index)
-            exact = {str(r["id"]): r["best_distance"] for r in await _full_scan_search(conn, q, f, N_DEST)}
-            old = [str(r["id"]) for r in await _full_scan_search(conn, q, f, 60)]
+            # every destination the filter allows, best first (any of them may come back via the index)
+            full = await _full_scan_search(conn, q, f, N_DEST)
+            exact = {str(r["id"]): r["best_distance"] for r in full}
+            counts = {str(r["id"]): r["component_count"] for r in full}
+            ranked = [str(r["id"]) for r in full]
+            old = ranked[:60]
             caplog.clear()
-            new = [d["id"] for d in await _new_search(conn, q, f, 60)]
+            found = await _new_search(conn, q, f, 60)
+            new = [d["id"] for d in found]
             if f == BrowseFilters():
                 # the unfiltered search is the one the index must serve; otherwise this compares exact with exact
                 assert "via topk:" in caplog.text, caplog.text
             assert len(new) == len(old), f
+            assert len(set(new)) == len(new), f
             assert set(new) <= set(exact), f
+            assert [d["component_count"] for d in found] == [counts[i] for i in new], f
             top = min(HNSW_TOP, len(old))
-            excess = [exact[new[i]] - exact[old[i]] for i in range(top)]
-            assert max(excess) <= HNSW_RANK_DISTANCE_TOLERANCE, (f, excess, new[:top], old[:top])
             cutoff = exact[old[top - 1]] + 1e-9  # a destination tied with the exact 10th is a hit too
             hits = sum(1 for d in new[:top] if exact[d] <= cutoff)
             assert hits >= min(HNSW_MIN_TOP_HITS, top), (f, hits, new[:top], old[:top])
-            assert len(set(new) & set(old)) >= 0.9 * len(old), f
+            pool = set(ranked[:HNSW_TOP_POOL])
+            assert set(new[:top]) <= pool, (f, [ranked.index(d) + 1 for d in new[:top]])
+            assert len(set(new) & set(old)) >= HNSW_MIN_OVERLAP * len(old), f
 
 
 async def test_inactive_and_deleted_tours_are_never_ranked(db):
