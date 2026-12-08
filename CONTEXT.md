@@ -768,7 +768,10 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   default): the HNSW top-k scans `catalog.v_component_embedding` (CIS 253, not a security_barrier view,
   `tripplanner` only; `hnsw.iterative_scan` on pgvector ≥ 0.8; the same rows as `v_tour_component` — live tours on
   usable places, never a suspect or merged one — so nothing is checked after the scan), the exact fallback
-  `catalog.v_tour_component`. **Component ids across the flip** (22/10/2026, AA-847): the views serve stable uuid5
+  `catalog.v_tour_component`. Through the index the ranking is recall-bounded, not identical to the exact one: when
+  a pass misses a destination's best component, that destination is ranked by its next-best one (it moves down; the
+  component count is always exact). `backend/tests/test_vector_topk_pg.py` bounds the recall on every index build,
+  never the order inside the top 10 (S308). **Component ids across the flip** (22/10/2026, AA-847): the views serve stable uuid5
   component ids; drafts from before the flip hold ids of the dropped `itinerary_components`.
   `tripplanner.component_id_map` (tp-017; filled once, right before the flip, by AA-CIS-Infra
   `db/scripts/aa847_component_id_map_fill.py`) maps an old id to its catalog id and stays after tp-018; every
