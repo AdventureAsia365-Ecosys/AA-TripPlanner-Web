@@ -634,8 +634,11 @@ TripPlanner sends no e-mail: the staff "new inquiry" e-mail is sent by AA-Bookin
   is deleted. No BFF route reads a session cookie, refreshes or forwards an access token (`x-tripplanner-access`) or
   sends the signed-in flag (`x-tp-signed-in`); the send form always asks for the e-mail. Left for a follow-up: the
   assembly Lambda's account routes and guards above (no access token reaches them, so every answer is the guest one),
-  `tripplanner.traveller_accounts` (tp-019) and the Infra side (the EXTERNAL `tripplanner` client, the pre sign-up
-  trigger, the task env `TP_SESSION_SECRET`, `TP_COGNITO_BFF_KEY`, `TP_COGNITO_SIGNUP_PROOF_KEY`). A browser that
+  `tripplanner.traveller_accounts` (tp-019) and the rest of the Infra side (the task env `TP_SESSION_SECRET`,
+  `TP_COGNITO_BFF_KEY`, `TP_COGNITO_SIGNUP_PROOF_KEY`; nothing in the web reads them). The EXTERNAL `tripplanner` client
+  is gone since AA-CIS-Infra AA-1275: the EXTERNAL pool is admin-create only and has no app client, so nobody can sign up
+  or sign in as a traveller, and no token the assembly Lambda would accept (`backend/shared/identity_config.py` still
+  names the deleted client id) can be issued any more. A browser that
   still holds the old cookies keeps them until they expire (30 days at most); nothing reads them.
 - **My Payments on `/trips` (AA-682 S5) is retired (AA-1046, S271).** It read AA-Booking's customer payment requests
   (`booking.customer.v1`); root ADR 0019 made agencies the only customers, so the B2C half of AA-Booking (customer
