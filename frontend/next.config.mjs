@@ -75,6 +75,10 @@ const nextConfig = {
   // AA-1038 R5 hosting: the ECS image (frontend/Dockerfile) builds the Next standalone server; the CI build keeps the
   // default output. Same switch as the AA-Booking and AA-CIS-App admin images.
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" } : {}),
+  // AA-1173: the ECS task runs with a read-only root filesystem, so an ISR page regeneration cannot write under
+  // /app/.next/server. Keep regenerated pages in memory only (they are served the same way) instead of logging a
+  // "Failed to update prerender cache ... EROFS" warning per regeneration.
+  experimental: { isrFlushToDisk: false },
   async headers() {
     return [
       { source: "/(.*)", headers: [...SECURITY_HEADERS, ...previewHeaders()] },
