@@ -106,11 +106,12 @@ assignment instead of numeric claims. On failure, reject and retry once,
 then skip that group (no component produced) rather than accepting an
 unverified guess.
 
-## What Kiro must NOT do
+## What an agent must NOT do
+(The kiro-cli mode is retired since S309: Claude Code writes all code; these limits apply to every coding agent.)
 - No Terraform / AWS infrastructure provisioning of any kind.
 - No AWS credential creation, no hardcoded keys anywhere.
-- No merge to main — human-only merge is a standing program rule. Open a
-  PR (`gh pr create`) after each logical unit of work instead.
+- Subagents never push, merge, deploy, apply Terraform or run DB Migrate. The orchestrating agent merges after green
+  CI through the merge queue in the dev phase (root steering `session-workflow.md`, data standards DM-11.5).
 - Do not build a fallback that re-parses `aa_itineraries` free text for
   tour-days with zero atoms — accepted as an out-of-scope edge case for
   this build.
