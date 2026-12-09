@@ -17,6 +17,7 @@
 // answered the new add-on read with the trip, and every planner test timed out on the error page). The map itself is real (Mapbox, the deployment's token), so the sync tests need a build with
 // NEXT_PUBLIC_MAPBOX_TOKEN. Run: BASE_URL=<host> npx playwright test -c planner.config.ts
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { lightTokenRgb } from "./tokens.ts";
 
 const IDS = { sessionId: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", tripId: "7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c" };
 const A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -418,8 +419,8 @@ test("the share view prints in the light theme for a viewer on the dark theme", 
   const inkOf = () => page.getByTestId("shared-days").getByText("Morning market walk").evaluate((el) => getComputedStyle(el).color);
   await page.emulateMedia({ media: "print", colorScheme: "dark" });
   await expect(html).toHaveAttribute("data-theme", "light");
-  // --aa-ink of the light theme (#1F2933): dark text on white paper.
-  await expect.poll(inkOf).toBe("rgb(31, 41, 51)");
+  // --aa-ink of the light theme (read from the kit's tokens.css, not typed here): dark text on white paper.
+  await expect.poll(inkOf).toBe(lightTokenRgb("ink"));
   await page.emulateMedia({ media: "screen", colorScheme: "dark" });
   await expect(html).toHaveAttribute("data-theme", "dark");
 });
