@@ -22,6 +22,23 @@ test("eslint.config.mjs: the kit scale rules are errors on app, components and u
   for (const rule of SCALE) assert.equal(core.rules?.[rule], undefined, `${rule} is off on the kit core copy`);
 });
 
+test("AA-1227 / AA-1228: rendering code under lib/ is linted, and no file may read the raw BRAND palette", async () => {
+  const eslint = new ESLint({ cwd: FRONTEND });
+  const hook = await eslint.calculateConfigForFile(join(FRONTEND, "lib/useTrip.tsx"));
+  for (const rule of [...SCALE, "aa-kit/no-hex-colour", "aa-kit/no-brand-object"]) {
+    assert.deepEqual(hook.rules[rule], [2], `${rule} on lib/*.tsx`);
+  }
+  for (const file of ["app/example/page.tsx", "components/Example.tsx", "ui/Example.tsx", "lib/example.ts", "proxy.ts"]) {
+    const cfg = await eslint.calculateConfigForFile(join(FRONTEND, file));
+    assert.deepEqual(cfg.rules["aa-kit/no-brand-object"], [2], `no-brand-object on ${file}`);
+  }
+  const [r] = await eslint.lintText(`import { BRAND } from "@/ui/core/brand";
+export const c = BRAND.ink;
+`,
+    { filePath: join(FRONTEND, "lib/example.ts") });
+  assert.equal(r.messages.filter((m) => m.ruleId === "aa-kit/no-brand-object").length, 1);
+});
+
 test("a raw size fails lint, the Tailwind token classes pass", async () => {
   const eslint = new ESLint({ cwd: FRONTEND });
   const filePath = join(FRONTEND, "app/s306-proof/page.tsx");
@@ -43,6 +60,7 @@ test("kit-new-rules: a rule is new only when on at the head and off at the base 
   const base = async (f: string): Promise<Cfg> => ({ rules: { R: [2], ...(f === "app/b.tsx" ? { M: [0] } : { M: [2] }) } });
   assert.deepEqual(await newRules(supp, head, base), ["M", "N"]);
   const baseOnForA = async (f: string): Promise<Cfg> => ({ rules: f === "app/a.tsx" ? { N: [2], R: [2] } : {} });
-  assert.deepEqual(await newRules(supp, head, baseOnForA), ["M"], "N ran at the base for a.tsx: not new");
+  assert.deepEqual(await newRules(supp, head, baseOnForA), ["M", "N@app/b.tsx"],
+    "N ran at the base for a.tsx: not new as a whole, only for b.tsx (AA-1228)");
   assert.deepEqual(await newRules(supp, async () => ({ rules: { N: [0] } }), async () => ({ rules: {} })), []);
 });
