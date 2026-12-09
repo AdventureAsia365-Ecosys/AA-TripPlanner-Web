@@ -75,7 +75,7 @@ html[data-theme-switching] *::after {
   background: var(--aa-card);
   color: var(--aa-ink);
   font-weight: 600;
-  box-shadow: var(--aa-shadow-lg);
+  box-shadow: var(--aa-elev-2); /* AA-1391: a popover, elevation level 2 */
 }
 .tp-skip:focus {
   top: 8px;
@@ -195,7 +195,7 @@ html[data-motion="ok"] :is(a, .group):is(:hover, :focus-visible) .tp-link-arrow 
 }
 @media (hover: hover) and (pointer: fine) {
   .tp-lift:hover {
-    box-shadow: var(--aa-shadow-md);
+    box-shadow: var(--aa-elev-2); /* AA-1391: a card lifts from level 1 to level 2 */
   }
   html[data-motion="ok"] .tp-lift {
     transition: transform var(--aa-dur-base) var(--aa-ease-out), box-shadow var(--aa-dur-base) var(--aa-ease-out),

@@ -109,12 +109,15 @@ const config: Config = {
         in: "var(--aa-ease-in)",
       },
       boxShadow: {
-        // AA-995 elevation scale (theme-aware: darker geometry in dark mode).
-        e1: "var(--aa-shadow-sm)",
-        e2: "var(--aa-shadow-md)",
-        e3: "var(--aa-shadow-lg)",
-        aa: "0 1px 2px rgba(31,41,51,0.06), 0 6px 20px rgba(31,41,51,0.10)",
-        "aa-sm": "0 1px 2px rgba(31,41,51,0.06), 0 2px 8px rgba(31,41,51,0.07)",
+        // AA-995 elevation scale, on the kit elevation levels since AA-1391 (visual refresh v2, direction A+; ui/core
+        // tokens.css): e1 cards, tiles and sections, e2 popovers, menus and floating bars, e3 drawers, dialogs and
+        // hero panels. Theme-aware (a deeper black geometry with a top highlight in dark mode).
+        e1: "var(--aa-elev-1)",
+        e2: "var(--aa-elev-2)",
+        e3: "var(--aa-elev-3)",
+        // The planner's older names (map overlays, buttons), on the same levels: no raw colour shadow is left here.
+        aa: "var(--aa-elev-2)",
+        "aa-sm": "var(--aa-elev-1)",
       },
     },
   },
