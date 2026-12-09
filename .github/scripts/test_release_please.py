@@ -103,8 +103,10 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertRegex(on_block, r"branches: \[main\]")
 
     def test_github_token_is_read_only(self) -> None:
+        # Read-only for the release job; the AA-1271 report job alone gets issues: write (ReleaseRedIssue below).
         self.assertRegex(self.text, r"\npermissions:\n  contents: read\n")
-        self.assertEqual(self.text.count("permissions:"), 1)
+        self.assertEqual(self.text.count("permissions:"), 2)
+        self.assertNotIn("permissions:", self.text.split("\n  report:\n", 1)[0].split("\njobs:\n", 1)[1])
 
     def test_environment_release(self) -> None:
         self.assertRegex(self.text, r"\n    environment: ci-bot\n")
@@ -118,7 +120,43 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertRegex(self.text, r"uses: googleapis/release-please-action@[0-9a-f]{40} # v5\.")
         self.assertIn("token: ${{ steps.app-token.outputs.token }}", self.text)
         self.assertNotIn("secrets.GITHUB_TOKEN", self.text)
-        self.assertNotIn("github.token", self.text)
+        self.assertNotIn("github.token", self.text.split("\n  report:\n", 1)[0])
+
+
+class ReleaseRedIssue(unittest.TestCase):
+    """AA-1271: a red run of main keeps one open issue (label release-please-red); the drill input tests it once."""
+
+    text = (WORKFLOWS / "release-please.yml").read_text()
+    release_job, report_job = text.split("\njobs:\n", 1)[1].split("\n  report:\n", 1)
+
+    def test_drill_is_an_opt_in_boolean_dispatch_input(self) -> None:
+        on_block = self.text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertRegex(on_block, r"  workflow_dispatch:\n    inputs:\n      drill:\n        description: [^\n]+\n"
+                                   r"        type: boolean\n        default: false\n")
+
+    def test_drill_step_runs_first_and_only_on_the_input(self) -> None:
+        steps = self.release_job.split("    steps:\n", 1)[1]
+        drill = steps.split("      - name: ", 2)[1]
+        self.assertTrue(drill.startswith("Drill (fail on purpose)"), drill[:80])
+        self.assertIn("if: ${{ inputs.drill }}", drill)
+        self.assertIn("exit 1", drill)
+
+    def test_report_job_writes_only_issues(self) -> None:
+        self.assertIn("GH_TOKEN: ${{ github.token }}", self.report_job)
+        perms = self.report_job.split("    permissions:\n", 1)[1].split("    env:\n", 1)[0]
+        self.assertEqual(perms, "      issues: write\n")
+        self.assertNotIn("actions/checkout", self.report_job)
+
+    def test_report_job_keeps_one_issue_for_main(self) -> None:
+        self.assertIn("    needs: release-please\n", self.report_job)
+        self.assertIn("if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}", self.report_job)
+        script = self.report_job.split("        run: |\n", 1)[1]
+        self.assertIn('[ "$RESULT" = "skipped" ] && exit 0', script)
+        self.assertIn("gh issue list --label release-please-red --state open", script)
+        green = script.split('if [ "$RESULT" = "success" ]; then', 1)[1].split("exit 0", 1)[0]
+        self.assertIn('gh issue close "$N"', green)
+        self.assertIn('gh issue comment "$N"', script)
+        self.assertIn('gh issue create --title "$TITLE" --label release-please-red', script)
 
 
 class ReleaseCommitDeploysNothing(unittest.TestCase):
