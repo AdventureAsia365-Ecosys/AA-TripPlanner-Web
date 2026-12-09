@@ -84,3 +84,18 @@ test("rounded-tile / card / panel read the pinned --tp-radius-* values (12 / 16 
   }
   assert.match(cfg, /chip: "var\(--aa-radius-sm\)"/, "chip stays on the kit's sm (6 px, unchanged)");
 });
+
+// AA-1391 (visual refresh v2, direction A+): the cards and panels of the customer pages and the planner sit on the kit
+// elevation levels (ui/core/tokens.css --aa-elev-1/2/3), not the legacy --aa-shadow-* values or raw rgba() shadows.
+test("shadow-e1|e2|e3 and the planner's shadow-aa|aa-sm read the kit elevation levels", () => {
+  const cfg = readFileSync(new URL("../tailwind.config.ts", import.meta.url), "utf8");
+  const block = cfg.slice(cfg.indexOf("boxShadow: {"), cfg.indexOf("}", cfg.indexOf("boxShadow: {")));
+  for (const [name, level] of [["e1", 1], ["e2", 2], ["e3", 3], ['"aa-sm"', 1], ["aa", 2]] as const) {
+    assert.match(block, new RegExp(`\\n\\s*${name}: "var\\(--aa-elev-${level}\\)"`), `shadow-${name} is --aa-elev-${level}`);
+  }
+  assert.doesNotMatch(block, /rgba?\(|--aa-shadow-/, "no raw or legacy shadow value in the Tailwind scale");
+  const kit = readFileSync(new URL("../ui/core/tokens.css", import.meta.url), "utf8");
+  for (const level of [1, 2, 3]) assert.match(kit, new RegExp(`--aa-elev-${level}:`), `the kit defines --aa-elev-${level}`);
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  assert.match(css, /\.tp-lift:hover \{\s*box-shadow: var\(--aa-elev-2\)/, "a hovered card lifts to level 2");
+});
