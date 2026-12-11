@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.24.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.23.0...v0.24.0) (2026-12-11)
+
+
+### Features
+
+* a red Visual run after a Dev web deploy keeps one visual-red issue ([#365](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/365)) ([efcb461](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/efcb461b36d958e4af755fb0f965e2fa60f48399))
+* kit lint covers TripPlanner rendering code in lib and refuses the raw BRAND palette ([#362](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/362)) ([96935ea](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/96935ea00e71c874a645b650397b6312bfffa9ca))
+* TripPlanner shadow scale on the kit elevation levels ([#359](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/359)) ([ddd600c](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/ddd600ccc527f1aec5fed27da9fc1b69a8d3c096))
+
+
+### Bug Fixes
+
+* HNSW top-k test bounds recall on every index build, not the order ([b90650f](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/b90650fa2f10635811f25908df1f865e0c0fe2b0))
+* HNSW top-k test bounds recall on every index build, not the order inside the top 10 ([#354](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/354)) ([b90650f](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/b90650fa2f10635811f25908df1f865e0c0fe2b0))
+* the share-view print check reads the light ink from the kit tokens, not a typed colour ([#358](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/358)) ([97c8f6b](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/97c8f6b69e67a6c5abae2956856b1864fc5104da))
+* TripPlanner web keeps ISR regenerations in memory on the read-only ([7937cbf](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/7937cbf20e55dddc282f24236d4b97a1feaa6e2c))
+* TripPlanner web keeps ISR regenerations in memory on the read-only root filesystem ([#356](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/356)) ([7937cbf](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/7937cbf20e55dddc282f24236d4b97a1feaa6e2c))
+
+
+### Performance Improvements
+
+* browse stops read builds only its destinations, country page places cached per country ([#351](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/351)) ([17a3a5f](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/17a3a5f0fd0aea7354d4b3fb8e38e61367e1868e))
+
 ## [0.23.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.22.0...v0.23.0) (2026-12-06)
 
 
