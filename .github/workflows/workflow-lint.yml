@@ -30,6 +30,8 @@ on:
       - ".github/scripts/test_workflow_lint.py"
       - ".github/scripts/lychee_bin.py"
       - ".github/scripts/test_lychee_bin.py"
+      - ".github/scripts/red_main_issue.py"
+      - ".github/scripts/test_red_main_issue.py"
   push:
     branches: [main]
     paths:
@@ -45,6 +47,8 @@ on:
       - ".github/scripts/test_workflow_lint.py"
       - ".github/scripts/lychee_bin.py"
       - ".github/scripts/test_lychee_bin.py"
+      - ".github/scripts/red_main_issue.py"
+      - ".github/scripts/test_red_main_issue.py"
 
 permissions:
   contents: read
@@ -89,4 +93,5 @@ jobs:
           python -B -m unittest discover -s .github/scripts -p 'test_lychee_bin.py'
           python -B -m unittest discover -s .github/scripts -p 'test_release_bin.py'
           python -B -m unittest discover -s .github/scripts -p 'test_cache_cleanup.py'
+          python -B -m unittest discover -s .github/scripts -p 'test_red_main_issue.py'
           python -B .github/scripts/workflow_lint.py

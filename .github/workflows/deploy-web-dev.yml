@@ -364,6 +364,41 @@ jobs:
       target: production
       sha: ${{ github.sha }}
 
+  # AA-1273: a red Visual run after a deploy of main opens one issue labelled visual-red with the run link, comments at
+  # most once a day while it stays red, and is closed by the next green Visual run (.github/scripts/red_main_issue.py,
+  # the root hygiene-issue pattern; the same file as AA-Partner's). Visual stays report-only: this job is not in
+  # `result`'s needs and never triggers `rollback`. Issues only; the checkout is the script folder.
+  visual-report:
+    name: Report a red Visual run (issue)
+    needs: visual
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.visual.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.visual.result }}
+      WHY: ${{ github.event_name }} (Deploy Web Dev)
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Open, comment on or close the visual-red issue
+        run: >-
+          python3 -B .github/scripts/red_main_issue.py sync --apply --title "Visual (public host) is red on main"
+          --label visual-red --label-description "The Visual run after a Dev web deploy is red on main (visual.yml)"
+          --result "$RESULT" --run-url "$RUN_URL" --sha "$GITHUB_SHA" --why "$WHY" --summary "$GITHUB_STEP_SUMMARY"
+          --hint "The page x viewport x theme table, the planner interactions and Journey J1 are in the Visual job's
+          summary; screenshots and report.json are its artifact. Triage each red: a product bug (fix it), a new axe
+          finding (fix forward), or a flaky spec (fix it, or quarantine it with an expiry and an owner issue)."
+
   # AA-1119 (S282 audit R32): a red post-deploy check must not leave the bad build serving. When `verify` or `release`
   # failed after a deploy that left tasks running, move the service back to the revision recorded before the deploy
   # (.github/scripts/ecs_smoke_rollback.py, the unattended form of root runbook docs/ops/runbooks/rollback-ecs.md). It

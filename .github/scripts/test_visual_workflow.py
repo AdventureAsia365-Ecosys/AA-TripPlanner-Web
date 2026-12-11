@@ -35,6 +35,20 @@ class VisualWiringTest(unittest.TestCase):
     def test_the_deploy_verdict_does_not_wait_on_the_visual_run(self) -> None:
         self.assertIn("needs: [config, deploy, verify, release]", _job(DEPLOY, "result"))
 
+    def test_a_red_visual_run_on_main_keeps_one_issue(self) -> None:
+        """AA-1273: job visual-report follows the visual run on main only, writes issues only, and stays out of the
+        deploy verdict and the rollback (Visual is report-only)."""
+        job = _job(DEPLOY, "visual-report")
+        self.assertIn("needs: visual", job)
+        self.assertIn("github.ref == 'refs/heads/main'", job)
+        self.assertIn("needs.visual.result != 'skipped'", job)
+        self.assertIn("issues: write", job)
+        self.assertNotIn("id-token", job)
+        self.assertIn("red_main_issue.py sync --apply", job)
+        self.assertIn("--label visual-red", job)
+        self.assertNotIn("visual", _job(DEPLOY, "result").split("steps:")[0])
+        self.assertNotIn("visual", _job(DEPLOY, "rollback").split("steps:")[0])
+
     def test_visual_inputs_reach_scripts_through_env_only(self) -> None:
         for run in re.findall(r"run: \|\n((?:\s{10}.*\n)+)", VISUAL):
             self.assertNotIn("${{", run)
