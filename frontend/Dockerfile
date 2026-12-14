@@ -7,7 +7,7 @@
 # AA-1164: the Node base is pinned by tag AND digest (both stages), so a build is repeatable and an old base
 # cannot linger unseen; Dependabot (docker ecosystem, .github/dependabot.yml) moves both weekly, and the nightly
 # Image Scan (AA-CIS-Infra image-scan.yml) reads what actually runs.
-FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
@@ -28,7 +28,7 @@ ENV NEXT_OUTPUT=standalone \
     NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL}
 RUN NODE_OPTIONS=--max-old-space-size=2048 npm run build
 
-FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runtime
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS runtime
 ARG GIT_SHA=unknown
 ARG APP_VERSION=unknown
 # GET /api/health reports both (lib/health.ts); the deploy checks git_sha against the commit it built. Sentry tags its
