@@ -1,6 +1,7 @@
 # AA-TripPlanner-Web — Claude Code Context
 # Rewritten 09/12/2026 (S309, AA-1284): rules only. What the product is, its layout, schema and models live in
-# CONTEXT.md (read it before any design or multi-module change); history lives in git, Linear and the session logs.
+# CONTEXT.md (read it before any design or multi-module change, plus the docs/context/ page of the area you change);
+# history lives in git, Linear and the session logs.
 
 ## Where things are
 - Workspace: `~/projects/AA-Ecosys/apps/AA-TripPlanner-Web` (own `.git`), org `AdventureAsia365-Ecosys`. Ecosystem map:

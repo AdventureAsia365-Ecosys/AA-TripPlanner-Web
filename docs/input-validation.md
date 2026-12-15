@@ -15,7 +15,7 @@ related: [SEC-01]
 # TripPlanner input validation per data item
 
 One page that lists, per kind of data, where TripPlanner checks its input. It summarises rules that live in code and
-in `CONTEXT.md`; when they differ, the code wins and this page is fixed in the same PR. The ecosystem security
+in `CONTEXT.md` and its pages under `docs/context/`; when they differ, the code wins and this page is fixed in the same PR. The ecosystem security
 baseline is the root `docs/security/baseline.md` (SEC-01).
 
 Rule of the house: the BFF routes (`frontend/app/api/*`) check what they can before calling a Lambda, and the Lambdas
