@@ -6,7 +6,8 @@ itinerary component resolves to a real AA published tour — nothing is invented
 draft is sent to an AA advisor ("Send to advisor"); booking itself belongs to the future
 AA-Booking app.
 
-- **Domain and architecture:** [`CONTEXT.md`](CONTEXT.md) — read before designing a change.
+- **Domain and architecture:** [`CONTEXT.md`](CONTEXT.md) and its detail pages under `docs/context/` — read before
+  designing a change.
 - **Ecosystem:** `AA-Ecosys/docs/ecosystem-architecture.md`, ADRs in `AA-Ecosys/docs/adr/`
   (ADR 0002: only CIS writes content), schema owners in `AA-Ecosys/docs/database/schema-ownership.md`.
 - Specs: `.kiro/specs/AA-<n>-<slug>/` (the v0.3 MVP spec is archived in `.kiro/specs/_archive/tripplanner-mvp/`) ·
