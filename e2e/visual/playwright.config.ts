@@ -14,6 +14,8 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: process.env.BASE_URL,
+    // Headless Chromium hides scrollbars, so a row that just fits here scrolls on a real screen (lesson S239).
+    launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] },
     // Screenshots must not catch a reveal or the ribbon mid-move: under reduced motion the restore script sets
     // data-motion="reduce" and every page is static (app/globals.css).
     reducedMotion: "reduce",
