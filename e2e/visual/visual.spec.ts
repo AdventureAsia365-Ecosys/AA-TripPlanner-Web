@@ -8,6 +8,10 @@
 //   - AA-1201 scope 4: an axe record (WCAG 2.x A + AA, serious + critical kept; rule, normalised selector and a hash
 //     only, no page text) in results/a11y/, which the workflow's "Accessibility gate (axe)" compares with
 //     axe-baseline.json through the kit core ratchet (frontend/ui/core/axe-gate.mjs). The spec never fails on a finding.
+//   - S313: the page asked for is the page captured (a redirect to a sign-in page answers 200 too); at 768 / 1024 / 1440
+//     no form control sits in the hidden part of a row that scrolls sideways (a row meant to scroll carries
+//     data-scroll-rail or is listed in allowlist.json `scrollRows`); the site icon answers 200 with an image. The
+//     decisions are in checks.ts (unit tests: frontend/lib/s313VisualChecks.test.ts).
 // Each check result goes to results/report/<page>__<viewport>__<theme>.json; summary.mjs merges them into the job
 // summary and report.json. Read-only: the run only navigates (no click that changes data).
 // The public host has no deployment protection (the Vercel previews and their bypass left with AA-1038).
@@ -15,6 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { axeRunOptions, pageKey, writeAxeRecord } from "../../frontend/ui/core/axe-gate.mjs";
+import { hiddenControls, iconProblem, iconUrl, landedElsewhere, type ControlInRow } from "./checks.ts";
 import { PAGES, type VisualPage } from "./pages.ts";
 
 const THEMES = ["light", "dark"] as const;
@@ -24,6 +29,7 @@ const A11Y_DIR = "results/a11y";
 const ALLOW = JSON.parse(readFileSync(new URL("./allowlist.json", import.meta.url), "utf8")) as {
   console: { match: string; why: string }[];
   requests: { match: string; why: string }[];
+  scrollRows: { match: string; why: string }[];
 };
 const allowed = (list: { match: string }[], text: string) => list.some((a) => text.includes(a.match));
 
@@ -53,6 +59,43 @@ async function renderWholePage(page: Page) {
       await new Promise((r) => setTimeout(r, 120));
     }
     window.scrollTo(0, 0);
+  });
+}
+
+// Open the page and let it settle. A challenged page answers 202 first: its script solves the token and reloads it.
+async function openPage(page: Page, p: VisualPage, path: string, docUrl: string) {
+  const res = await page.goto(path, { waitUntil: "load" });
+  if (p.challenged && res?.status() === 202) {
+    await page.waitForResponse((r) => r.url() === docUrl && r.status() !== 202, { timeout: 30_000 }).catch(() => {});
+    await page.waitForLoadState("load");
+  }
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+  expect(landedElsewhere(docUrl, page.url()), `${docUrl} sent the browser to another page`).toBeNull();
+  return res;
+}
+
+// Every visible control of a form or search that sits in a row scrolling sideways, with both boxes.
+async function controlsInScrollRows(page: Page): Promise<ControlInRow[]> {
+  return page.evaluate(() => {
+    const name = (el: Element) =>
+      el.tagName.toLowerCase() + (el.id ? `#${el.id}` : "") +
+      (typeof el.className === "string" && el.className ? `.${el.className.split(" ").slice(0, 3).join(".")}` : "");
+    const out: ControlInRow[] = [];
+    const selector = ["form", "[role=search]"].flatMap((f) => ["input", "button", "select", "textarea"].map((c) => `${f} ${c}`)).join(", ");
+    for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || el.closest('[aria-hidden="true"], [inert]')) continue;
+      for (let row = el.parentElement; row && row !== document.body; row = row.parentElement) {
+        if (!/^(auto|scroll)$/.test(getComputedStyle(row).overflowX) || row.scrollWidth <= row.clientWidth + 1) continue;
+        row.scrollLeft = 0;
+        const box = row.getBoundingClientRect();
+        const c = el.getBoundingClientRect();
+        const rowLeft = box.left + row.clientLeft;
+        if (c.width <= 1) break; // a visually hidden control (screen readers only)
+        out.push({ row: name(row), control: name(el), rail: !!row.closest("[data-scroll-rail]"), rowLeft, rowRight: rowLeft + row.clientWidth, left: c.left, right: c.right });
+        break;
+      }
+    }
+    return out;
   });
 }
 
@@ -100,13 +143,7 @@ for (const p of PAGES) {
         if (expected !== null ? r.status() !== expected : r.status() >= 400) failed.push(`${r.status()} ${url}`);
       });
 
-      const res = await page.goto(path, { waitUntil: "load" });
-      if (p.challenged && res?.status() === 202) {
-        // The challenge script solves the token and reloads the page: wait for the reloaded document.
-        await page.waitForResponse((r) => r.url() === docUrl && r.status() !== 202, { timeout: 30_000 }).catch(() => {});
-        await page.waitForLoadState("load");
-      }
-      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+      const res = await openPage(page, p, path, docUrl);
       await page.evaluate(() => document.fonts.ready.then(() => true));
       await renderWholePage(page);
       // A full-page shot does not scroll, so a content-visibility section away from the viewport would be a blank band:
@@ -171,4 +208,38 @@ for (const p of PAGES) {
       expect.soft(failed, "failed same-origin requests").toEqual([]);
     });
   }
+
+  // S313 (lesson S255): page overflow 0 says nothing about a row that scrolls inside the page.
+  test(`${p.slug} form controls in scroll rows`, async ({ page }, info) => {
+    test.skip(info.project.name !== "1440", "one project resizes through the three widths");
+    const path = await resolvePath(page, p);
+    const origin = new URL(info.project.use.baseURL ?? process.env.BASE_URL ?? "").origin;
+    await openPage(page, p, path, new URL(path, origin).toString());
+    for (const width of [768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect.soft(hiddenControls(await controlsInScrollRows(page), ALLOW.scrollRows), `hidden form controls at ${width} px`).toEqual([]);
+    }
+  });
 }
+
+// The probe itself, on a planted page: a search row that hides its button is caught, a marked rail and a fitting row pass.
+test("a planted hidden form control is caught", async ({ page }, info) => {
+  test.skip(info.project.name !== "1440", "one browser is enough");
+  const row = (attrs: string, width: number) =>
+    `<div ${attrs} style="width:300px;overflow-x:auto"><div style="width:${width}px;display:flex;justify-content:space-between">` +
+    `<input style="width:80px"><button style="width:80px">Go</button></div></div>`;
+  await page.setContent(`<form>${row('id="bad"', 600)}${row('id="rail" data-scroll-rail', 600)}${row('id="fits"', 300)}</form>`);
+  const hidden = hiddenControls(await controlsInScrollRows(page));
+  expect(hidden).toHaveLength(1);
+  expect(hidden[0]).toMatch(/^button in div#bad: \d+ px out of view$/);
+});
+
+// S313 (lesson S255): headless Chromium never requests the site icon, so its 404 is in no console or network check.
+test("home site icon", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "1440", "the icon does not depend on the viewport");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const url = iconUrl(await page.$$eval('link[rel~="icon"]', (links) => links.map((l) => l.getAttribute("href"))), page.url());
+  const res = await request.get(url);
+  expect(iconProblem(res.status(), res.headers()["content-type"]), url).toBeNull();
+});

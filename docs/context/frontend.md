@@ -99,7 +99,9 @@
   `.github/workflows/visual.yml` (also dispatchable with any `base_url`): Playwright (`e2e/visual/`, its own pinned
   package) opens every page of `e2e/visual/pages.ts` at 1440 x 900 and 390 x 844 in light and dark, checks no page-level
   horizontal overflow, no console / page error, no failed same-origin request, and uploads full-page PNGs + `report.json`
-  (14 days), with one table in the job summary. It captures the public host `https://tripplanner.lumiguides.it.com`
+  (14 days), with one table in the job summary. It also checks that the browser landed on the page asked for, that no
+  form control is hidden in a row that scrolls sideways at 768 / 1024 / 1440 (a rail meant to scroll carries
+  `data-scroll-rail`), and that the site icon is served (`e2e/visual/checks.ts`). It captures the public host `https://tripplanner.lumiguides.it.com`
   and reads no secret (no protected preview any more). Report-only: the deploy verdict
   (`result`) does not wait on it. `frontend/lib/visualPages.test.ts` fails when an `app/**/page.tsx` route is neither
   listed nor excluded with a reason.

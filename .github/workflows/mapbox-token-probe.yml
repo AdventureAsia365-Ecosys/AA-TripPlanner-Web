@@ -1,0 +1,36 @@
+name: Mapbox token probe
+
+# S313 (lesson S239): the public Mapbox token in the browser bundle must stay restricted to the site's own URL. Weekly and
+# on dispatch, one v4 vector tile is asked for with a foreign Referer (must be 403) and with the site's (must be 200);
+# the style JSON answers 200 to everyone, so it proves nothing. Red otherwise. Logic and tests:
+# .github/scripts/mapbox_token_probe.py (the tests run in ci.yml "CI script tests").
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mapbox-token-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Token answers the site's origin only
+    # The secret is the deploy's; a dispatch from another branch must not run that branch's code with it.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Ask for a tile with a foreign and with the site's Referer
+        env:
+          MAPBOX_TOKEN: ${{ secrets.TP_MAPBOX_PUBLIC_TOKEN }}
+          SITE_URL: https://tripplanner.lumiguides.it.com
+        run: python3 -B .github/scripts/mapbox_token_probe.py
