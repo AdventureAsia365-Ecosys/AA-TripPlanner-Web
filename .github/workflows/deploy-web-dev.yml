@@ -316,7 +316,9 @@ jobs:
           challenged "/aa-tripplanner/plan (document load)" -H 'sec-fetch-dest: document' -H 'accept: text/html' \
             "https://${PUBLIC_HOST}/aa-tripplanner/plan"
           # A catalog page loaded as a document is never challenged (no interstitial outside the planner).
-          TOUR=$(grep -oE 'href="/tours/[^"?#]+"' /tmp/home.html | head -1 | sed -E 's/^href="(.*)"$/\1/')
+          # Links to a file first: with pipefail, head closing the pipe early made grep fail (exit 2, S314 run 49779508287).
+          grep -oE 'href="/tours/[^"?#]+"' /tmp/home.html > /tmp/tours.txt || true
+          TOUR=$(sed -nE '1s/^href="(.*)"$/\1/p' /tmp/tours.txt)
           [ -n "$TOUR" ] || { echo "::error::no tour link on the home page"; exit 1; }
           CODE=$(curl -s -o /dev/null -w '%{http_code}' "${R[@]}" -H 'sec-fetch-dest: document' -H 'accept: text/html' \
             "https://${PUBLIC_HOST}${TOUR}")
