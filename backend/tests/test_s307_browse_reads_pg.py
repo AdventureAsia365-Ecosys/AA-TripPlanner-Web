@@ -62,6 +62,13 @@ async def _load(conn, seed: int) -> dict:
     await conn.execute("CREATE INDEX place_photo_destination_idx ON shared.place_photo (destination_id) "
                        "WHERE destination_id IS NOT NULL")
     await load_catalog_views(conn, rows)
+    # AA-1428: the endpoint resolves its ids first (empty here: no id moved)
+    await conn.execute(
+        "CREATE TABLE catalog.v_component_redirect (component_id uuid, new_component_id uuid); "
+        "CREATE SCHEMA tripplanner; "
+        "CREATE TABLE tripplanner.component_id_map (old_id uuid PRIMARY KEY, new_id uuid NOT NULL); "
+        f"GRANT USAGE ON SCHEMA tripplanner TO {conn.reader}; "
+        f"GRANT SELECT ON tripplanner.component_id_map, catalog.v_component_redirect TO {conn.reader}")
     await conn.execute(f"SET ROLE {conn.reader}")
     return g
 
@@ -142,3 +149,20 @@ async def test_s307_stops_endpoint_answers_as_before(views_pool, monkeypatch):
     assert got == expected and len(got["stops"]) == 20
     # the read left the session settings as they were (SET LOCAL ended with its transaction)
     assert await views_pool.fetchval("SHOW plan_cache_mode") == "auto"
+
+
+async def test_aa1428_stops_follow_the_id_map_and_the_cis_redirects(views_pool):
+    """AA-1428: a shared link's old ids (a pre-flip id, then two CIS rebuilds; a second old id of the same stop; a loop;
+    an unknown id) over the real SQL: each served stop comes back under the id asked for."""
+    await _load(views_pool, 310)
+    served = str(await views_pool.fetchval(
+        "SELECT component_id FROM catalog.v_tour_component ORDER BY component_id LIMIT 1"))
+    old, x, y, twin, loop_a, loop_b, gone = (str(uuid.UUID(int=900 + i)) for i in range(7))
+    await views_pool.execute("RESET ROLE")
+    await views_pool.execute("INSERT INTO tripplanner.component_id_map VALUES ($1::uuid, $2::uuid)", old, x)
+    await views_pool.executemany("INSERT INTO catalog.v_component_redirect VALUES ($1::uuid, $2::uuid)",
+                                 [(x, y), (y, served), (twin, served), (loop_a, loop_b), (loop_b, loop_a)])
+    await views_pool.execute(f"SET ROLE {views_pool.reader}")
+    got = (await stops_mod.stops(",".join([old, twin, loop_a, gone, served]), pool=views_pool))["stops"]
+    assert [s["id"] for s in got] == sorted([old, twin, served])
+    assert all({**s, "id": served} == {**got[0], "id": served} for s in got)      # one stop, under three ids

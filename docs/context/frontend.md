@@ -188,7 +188,8 @@
   the day list. Guards: `lib/plannerPerf.test.ts`.
 - `/plan/shared#v=1&s=<component ids>` and `/{slug}/plan/shared#…` (AA-1041): the read-only share / print view of a
   trip. The fragment carries component ids only (never text, no trip id or guest token; `lib/shareTrip.ts`), the
-  page reads the stops from `/browse/stops`, prints with the browser ("Print or save as PDF") and builds an `.ics`
+  page reads the stops from `/browse/stops` (an id a CIS rebuild moved still answers, under the link's own id,
+  AA-1428), prints with the browser ("Print or save as PDF") and builds an `.ics`
   from a start date the traveller picks. noindex; the tenant page resolves and brands like `/{slug}/plan`.
 - `/tours/[slug]` and `/destinations/[country]`: Server Components with ISR (30 min, the browse
   CDN TTL), JSON-LD (`TouristTrip`, `TouristDestination`), `sitemap.xml`, `robots.txt`.

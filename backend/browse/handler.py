@@ -6,7 +6,7 @@ Routes:
   GET /browse/search?q=...
   GET /browse/shapes?ids=<uuid>,…&level=lo|mid   (AA-847 slice 6d: line geometry by id, CIS 256)
   GET /browse/stops?ids=<component uuid>,…    (AA-1041: stops by id with their place photo, for the trip panel
-      and the read-only share / print view)
+      and the read-only share / print view; AA-1428: an id a CIS rebuild moved answers under the id asked for)
   GET /browse/routes?country=Nepal&days=10   (AA-674: whole-route proposals from real tours; days in the planner range)
       &tenant=<slug> on countries, routes and tour-route: an agency's planner, only the tours it sells (AA-1130)
   GET /browse/planner-settings               (AA-1223: the planner's trip-length range, CIS 516 settings, for the pages;
@@ -23,7 +23,8 @@ Routes:
   GET /browse/tenant/{slug}/tours            (AA-1094: the tenant's tours with its own text, catalog.v_tenant_tour_v1)
   GET /browse/tenant/{slug}/tours/{tour}     (AA-1094: one tour of the tenant, its tour page)
 
-Every read uses only the CIS catalog views (ADR 0001): /browse/catalog/* the tour views of CIS migration 225, the
+Every read uses only the CIS catalog views (ADR 0001; stops first resolves its ids through component_ids, which also
+reads tripplanner.component_id_map): /browse/catalog/* the tour views of CIS migration 225, the
 place / tour-graph reads (tiles, countries, by-country, destinations, search, routes, tour-route, shapes, stops) the
 place and graph views of migration 228 and later (AA-712 slice 6b). The PLACES_SOURCE switch and the frozen
 tripplanner place tables it chose between are gone (AA-712 X4).

@@ -8,12 +8,18 @@ One answer serves two readers:
 - the read-only share / print view (``/plan/shared#s=<ids>``): the shared link carries component ids only, never text,
   so the page shows only what the CIS catalog says about those stops (no text someone typed into a link).
 
-Reads only the CIS catalog views TripPlanner already reads (``catalog.v_tour_component`` joined to
+AA-1428: a CIS place rebuild can change a stop's component id, and a shared link keeps the id it was made with for ever.
+The asked ids are resolved first by the helper the saved trips use (``backend/shared/component_ids.id_map``: the
+AA-847 id map and the CIS redirects, chains followed, never a loop, at most two queries per hop for the whole set).
+Each stop is returned under the id that was ASKED for, so the page finds it and keeps its order and days; two asked
+ids that now lead to one stop are two entries. The answer still depends on the asked id set and the catalog only.
+
+Reads the stops from the CIS catalog views TripPlanner already reads (``catalog.v_tour_component`` joined to
 ``catalog.v_destination``, the same join as the assembly Lambda's itinerary; root ADR 0001). A stop whose tour is not
-served any more is simply absent (the views carry live tours only). No point is returned: the share view draws no map,
-and a place CIS hides (``geo_status = 'suspect'``, AA-997) keeps its name and photo only. Catalog data only (no trip,
-no guest, no PII), so the answer is CDN-cacheable like ``/browse/shapes``: the same id set gives the same answer until
-the catalog changes.
+served any more, and that no redirect leads to a served stop, is simply absent (the views carry live tours only). No
+point is returned: the share view draws no map, and a place CIS hides (``geo_status = 'suspect'``, AA-997) keeps its
+name and photo only. Catalog data only (no trip, no guest, no PII), so the answer is CDN-cacheable like
+``/browse/shapes``: the same id set gives the same answer until the catalog changes.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ from typing import Any, Optional, Protocol
 
 from backend.browse.catalog import fetch_place_read, photo_url
 from backend.browse.shapes import ShapesError, parse_ids
+from backend.shared import component_ids
 
 # Same cap as /browse/shapes: a trip longer than 50 stops is asked in batches by the client.
 MAX_IDS = 50
@@ -74,15 +81,19 @@ def _stop(r: Any) -> dict:
 
 
 async def stops(ids_raw: Optional[str], *, pool: _Pool) -> dict:
-    """The served stops among ``ids`` (sorted by id; the caller keeps its own order), each with its place photo."""
+    """The served stops among ``ids``, each under the id asked for (sorted by it; the caller keeps its own order) and
+    with its place photo."""
     try:
         ids = parse_ids(ids_raw)
     except ShapesError as e:
         raise StopsError(str(e)) from None
+    async with pool.acquire() as conn:
+        moved = await component_ids.id_map(conn, ids)   # AA-1428: asked id -> the id its chain ends at
+    current = {i: moved.get(i, i) for i in ids}
     # custom plan + no JIT in its own transaction, like the catalog's other place reads (S257 fetch_place_read)
-    rows = await fetch_place_read(pool, STOPS_SQL, ids)
+    rows = await fetch_place_read(pool, STOPS_SQL, sorted(set(current.values())))
     # One row per component (the view's key); a duplicate row would only repeat the same stop.
-    seen: dict[str, dict] = {}
+    served: dict[str, dict] = {}
     for r in rows:
-        seen.setdefault(r["id"], _stop(r))
-    return {"stops": [seen[k] for k in sorted(seen)]}
+        served.setdefault(r["id"], _stop(r))
+    return {"stops": [{**served[c], "id": i} for i, c in current.items() if c in served]}

@@ -18,7 +18,8 @@ Degrades safely: the redirect read runs in its own savepoint (the hand-off holds
 missing before CIS 285 is applied or after its rollback, a grant drift) logs one ``{"evt":
 "component_redirect_unreadable"}`` line and resolves that call through the id map only, as before AA-990.
 
-The one rule every assembly reader follows: resolve the component ids it was given through this module before it
+The one rule every reader follows (the assembly readers; AA-1428: /browse/stops, whose ids come from a shared link):
+resolve the component ids it was given through this module before it
 reads or compares them. An id neither source knows is kept as it is (it is a catalog id already, or an old id
 with no catalog match, which then simply finds no component).
 """
