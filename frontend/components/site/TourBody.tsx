@@ -232,7 +232,8 @@ export default async function TourPage({
     days && { icon: "calendar", label: "Duration", value: days },
     placeCount > 0 && { icon: "pin", label: "Places", value: `${placeCount} place${placeCount > 1 ? "s" : ""}` },
     t.best_time_to_go && { icon: "sun", label: "Best time to go", value: t.best_time_to_go },
-    t.group_size && { icon: "users", label: "Group size", value: t.group_size },
+    // No group size: AA runs every tour for the travellers who ask, one person included (business owner, 4 December 2026).
+    // The source's own figure ("minimum 2", "2-8 travellers") would read as a condition.
     // A tour without route places (an agency's tour): its country instead (AA-1344).
     placeCount === 0 && t.country && { icon: "pin", label: "Country", value: t.country },
   ].filter(Boolean) as { icon: string; label: string; value: string }[];
