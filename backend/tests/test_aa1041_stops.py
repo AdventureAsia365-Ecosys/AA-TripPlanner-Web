@@ -10,21 +10,27 @@ import pytest
 from backend import config
 from backend.browse import handler as h
 from backend.browse import stops as stops_mod
+from backend.shared import component_ids
 
 A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 B = "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e"
 
 
 class _Pool:
-    """Answers any fetch with ``rows``; records every statement (S307: the read runs through fetch_place_read, so
-    acquire / transaction / the two SET LOCAL statements are part of the call)."""
+    """Answers the stops read with the ``rows`` of the ids asked, and the two id reads (AA-1428) from ``id_map`` and
+    ``redirects``; records the stops statements in ``sql`` and the id reads in ``id_reads`` (S307: the read runs
+    through fetch_place_read, so acquire / transaction / the two SET LOCAL statements are part of the call)."""
 
-    def __init__(self, rows=()):
-        self.rows, self.sql, self.setup = list(rows), [], []
+    def __init__(self, rows=(), *, redirects=None, id_map=None):
+        self.rows, self.sql, self.setup, self.id_reads = list(rows), [], [], []
+        self.moves = {component_ids.REDIRECT_SQL: redirects or {}, component_ids.MAP_SQL: id_map or {}}
 
     async def fetch(self, query, *args):
+        if query in self.moves:
+            self.id_reads.append((query, list(args[0])))
+            return [{"old_id": i, "new_id": n} for i, n in self.moves[query].items() if i in args[0]]
         self.sql.append((query, args))
-        return self.rows
+        return [r for r in self.rows if r["id"] in args[0]]
 
     async def execute(self, query, *args):
         self.setup.append(query)
@@ -82,7 +88,9 @@ async def test_stops_read_the_catalog_join_and_build_photo_urls():
     assert "catalog.v_tour_component" in sql and "catalog.v_destination" in sql
     assert args == ([A, B],)                                                # deduplicated, lower-cased, sorted
     # S307: custom plan, no JIT, both scoped to the read's own transaction (the catalog's other place reads)
-    assert pool.setup == ["BEGIN", "SET LOCAL plan_cache_mode = force_custom_plan", "SET LOCAL jit = off", "END"]
+    # (the first pair is the redirect read's own savepoint, AA-1428)
+    assert pool.setup == ["BEGIN", "END",
+                          "BEGIN", "SET LOCAL plan_cache_mode = force_custom_plan", "SET LOCAL jit = off", "END"]
 
 
 def test_stops_sql_reads_the_destinations_by_the_components_keys():
@@ -101,7 +109,7 @@ async def test_stops_refuse_bad_ids_without_a_query(query):
     pool = _Pool()
     resp = await h.route("GET", "/browse/stops", query, pool=pool)
     assert resp["statusCode"] == 400 and resp["headers"]["cache-control"] == "no-store"
-    assert pool.sql == [] and pool.setup == []
+    assert pool.sql == [] and pool.setup == [] and pool.id_reads == []
 
 
 async def test_stops_of_tours_no_longer_served_are_absent():
@@ -115,3 +123,86 @@ def test_route_name_is_logged_without_ids():
 
 def test_cap_matches_the_shapes_cap():
     assert stops_mod.MAX_IDS == 50
+
+
+# ── AA-1428: ids a CIS rebuild moved (a shared link keeps the id it was made with) ──────────────────────────
+
+
+def _u(n: int) -> str:
+    return f"{n:08d}-0000-4000-8000-000000000000"
+
+
+async def _stops(pool, *ids) -> list[dict]:
+    resp = await h.route("GET", "/browse/stops", {"ids": ",".join(ids)}, pool=pool)
+    assert resp["statusCode"] == 200
+    return json.loads(resp["body"])["stops"]
+
+
+async def test_a_moved_stop_is_served_under_the_id_asked_for():
+    old, new = _u(1), _u(2)
+    pool = _Pool([_row(new, "Morning market", "/content/photos/p1")], redirects={old: new})
+    (stop,) = await _stops(pool, old)
+    assert stop["id"] == old and stop["name"] == "Morning market" and stop["source_day_index"] == 2
+    assert stop["photo_url_small"].endswith("/content/photos/p1?size=small")
+    assert pool.sql == [(stops_mod.STOPS_SQL, ([new],))]
+    (same,) = await _stops(pool, new)                                        # the new id answers as it always did
+    assert same == {**stop, "id": new}
+
+
+async def test_a_chain_over_the_id_map_and_the_redirects_is_followed():
+    pre_flip, a, b, now = (_u(i) for i in range(1, 5))
+    pool = _Pool([_row(now, "Old town walk", None)], id_map={pre_flip: a}, redirects={a: b, b: now})
+    assert [(s["id"], s["name"]) for s in await _stops(pool, pre_flip)] == [(pre_flip, "Old town walk")]
+
+
+async def test_a_redirect_loop_ends_and_the_other_stops_are_served():
+    a, b, ok = _u(1), _u(2), _u(3)
+    pool = _Pool([_row(ok, "Old town walk", None)], redirects={a: b, b: a})
+    assert [s["id"] for s in await _stops(pool, a, b, ok)] == [ok]
+    assert len(pool.id_reads) <= 2 * component_ids.REDIRECT_HOPS
+
+
+async def test_two_old_ids_of_one_stop_stay_two_stops():
+    a, b, now = _u(1), _u(2), _u(3)
+    pool = _Pool([_row(now, "Morning market", None)], redirects={a: now, b: now})
+    got = await _stops(pool, b, a)
+    assert [s["id"] for s in got] == [a, b] and {s["name"] for s in got} == {"Morning market"}
+    assert pool.sql[0][1] == ([now],)                                        # one stop is read once
+    assert [s["id"] for s in await _stops(pool, a, now)] == [a, now]         # an old id beside the stop's own id
+
+
+async def test_a_gone_stop_stays_absent_with_or_without_a_redirect():
+    gone, moved, gone_too = _u(1), _u(2), _u(3)
+    assert await _stops(_Pool(redirects={moved: gone_too}), gone, moved) == []
+
+
+async def test_a_mixed_link_gives_every_served_stop_under_its_own_id():
+    """The page looks its own ids up in link order (components/SharedTripView.tsx), so order and days are the link's."""
+    kept, gone, moved, twin, now = _u(9), _u(4), _u(7), _u(1), _u(2)
+    link = [kept, moved, gone, twin]
+    pool = _Pool([_row(kept, "Old town walk", None), _row(now, "Morning market", None)],
+                 redirects={moved: now, twin: now})
+    by_id = {s["id"]: s["name"] for s in await _stops(pool, *link)}
+    assert [by_id.get(i) for i in link] == ["Old town walk", "Morning market", None, "Morning market"]
+
+
+async def test_the_ids_are_resolved_in_bulk():
+    """50 moved ids: two id reads per hop for the whole set (the last hop finds nothing), one stops read."""
+    old, new = [_u(i) for i in range(1, 51)], [_u(i) for i in range(101, 151)]
+    pool = _Pool([_row(i, "Morning market", None) for i in new], redirects=dict(zip(old, new)))
+    assert [s["id"] for s in await _stops(pool, *old)] == old
+    assert len(pool.id_reads) == 4 and len(pool.sql) == 1
+
+
+async def test_an_unreadable_redirect_view_serves_the_ids_as_they_are(monkeypatch, capsys):
+    pool = _Pool([_row(A, "Morning market", None)], redirects={B: A})
+    fetch = pool.fetch
+
+    async def _fetch(query, *args):
+        if query == component_ids.REDIRECT_SQL:
+            raise RuntimeError("permission denied for view v_component_redirect")
+        return await fetch(query, *args)
+
+    monkeypatch.setattr(pool, "fetch", _fetch)
+    assert [s["id"] for s in await _stops(pool, A, B)] == [A]
+    assert "component_redirect_unreadable" in capsys.readouterr().out

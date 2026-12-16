@@ -137,7 +137,8 @@
   component ids; drafts from before the flip hold ids of the dropped `itinerary_components`.
   `tripplanner.component_id_map` (tp-017; filled once, right before the flip, by AA-CIS-Infra
   `db/scripts/aa847_component_id_map_fill.py`) maps an old id to its catalog id and stays after tp-018; every
-  assembly reader resolves the ids it is given through `backend/shared/component_ids.py` first. **Ids a CIS
+  assembly reader, and the browse Lambda's `/browse/stops` (AA-1428: the ids of a shared link), resolves the ids it is
+  given through `backend/shared/component_ids.py` first. **Ids a CIS
   rebuild drops** (AA-990, CIS 285): CIS writes a redirect for every component id a place rebuild could not keep
   (`catalog.v_component_redirect`, component → the component of the same place); `component_ids.id_map` follows the
   chain across both sources (the id map first at each hop, then the CIS redirect; ≤ 5 hops, cycle-safe), so a saved

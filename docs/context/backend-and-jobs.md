@@ -31,7 +31,9 @@
   best score; never the query text) as a content-gap signal.
   `/browse/stops?ids=<component uuid>,…` (≤ 50, AA-1041) serves the planner's stops by id with their place photo
   (`catalog.v_tour_component` joined to `catalog.v_destination`, `cover_photo_path` as the CIS photo URL), no point,
-  CDN-cacheable: the trip panel's photos and icons and the share view read it. Since S307 (AA-1209) the found
+  CDN-cacheable: the trip panel's photos and icons and the share view read it. The asked ids are first resolved as in
+  a saved trip (`component_ids.id_map`, AA-1428) and each stop answers under the id that was asked for, so a shared
+  link made before a CIS rebuild keeps its stops, order and days. Since S307 (AA-1209) the found
   components' destination ids reach the security_barrier `v_destination` as `= ANY (InitPlan)`, so it builds only
   those destinations (before: every destination's photo summary per call), with a custom plan and no JIT
   (`fetch_place_read`, like the other place reads).
