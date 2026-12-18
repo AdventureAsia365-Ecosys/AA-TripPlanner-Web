@@ -158,8 +158,9 @@
 - Day counts go through `formatDays` / `formatDayRange` (`lib/text.ts`): "1 day", "3 to 8 days".
 - **A trip counts a tour's published days (AA-1439).** The trip panel and the share / print view count with
   `lib/tripDays.ts` `tripDayCount`, from the tour facts each stop carries (`tour_days`, `tour_first_stop_day`,
-  `tour_last_stop_day`; backend `shared/tour_days.py`): a tour held whole counts `catalog.v_tour.duration_days`, the
-  number its card and page show, never one day per stop day. The call to action names the agency ("Send to
+  `tour_last_stop_day`, `tour_stop_days`; backend `shared/tour_days.py`): a tour held whole (a stop on each of its
+  pinnable days, as applying it pins) counts `catalog.v_tour.duration_days`, the number its card and page show, never
+  one day per stop day; places pinned one by one count only the tour days from the first to the last held stop. The call to action names the agency ("Send to
   {agency}", "Send to your agency"), never "an advisor".
 - **Prefetch rule (AA-833; breadcrumbs and links to `/` added by AA-995, S255).** No `prefetch` on card / tile /
   photo links, footer links, breadcrumbs, or any link to `/`: a prefetch of `/` runs the home hero preload (60 KB
