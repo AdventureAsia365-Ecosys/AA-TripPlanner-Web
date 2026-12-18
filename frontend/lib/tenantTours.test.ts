@@ -64,7 +64,7 @@ test("plan this trip stays on the tenant's planner", () => {
   assert.equal(q.get("source"), "5f1e0c2a-7d3b-4c9e-8a61-2b4d6f8e0a13");
   assert.equal(q.get("days"), "45");   // AA-1223: the tour's own length; the planner brings it inside its range
   assert.equal(q.get("ask"), null);
-  // AA-1130: the top card's "Ask <agency>" opens the trip view once the route is pinned
+  // AA-1130: the top card's "Send to <agency>" (AA-1439; was "Ask <agency>") opens the trip view once the route is pinned
   const ask = new URLSearchParams(
     tenantPlanHref("quillmere-voyages", { tour_id: "t", source_id: "s", country: null, duration_days: null }, true)
       .split("?")[1],
@@ -150,7 +150,7 @@ test("the agency tour page renders the shared tour body with the agency's card, 
   const view = read("components/site/AgencyTourView.tsx");
   assert.match(view, /<TourBody\b/);
   assert.match(view, /<AgencyFromPrice slug=\{agency\.slug\} sourceId=\{t\.source_id\} agency=\{agency\.name\} onRequest \/>/);
-  assert.match(view, /<TripActionsBar plan=\{agency\.planHref\} ask=\{agency\.askHref\} askLabel=\{`Ask \$\{agency\.name\}`\} \/>/);
+  assert.match(view, /<TripActionsBar plan=\{agency\.planHref\} ask=\{agency\.askHref\} askLabel=\{`Send to \$\{agency\.name\}`\} \/>/);
   assert.match(view, /termsAi=\{agency\.legal\.termsAi\}/);
   // The shared body's facts list holds only dt / dd in each group (axe definition-list / dlitem).
   const body = read("components/site/TourBody.tsx");

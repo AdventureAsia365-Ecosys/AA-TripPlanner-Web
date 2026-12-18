@@ -127,7 +127,7 @@ function CtaCard({ t }: { t: TourDetail }) {
           <Icon name="route" className="h-4 w-4" /> Customise this trip
         </ButtonLink>
         <ButtonLink href={planHref(t, true)} variant="secondary" size="lg" className="min-h-12">
-          <Icon name="chat" className="h-4 w-4" /> Ask an advisor
+          <Icon name="chat" className="h-4 w-4" /> Send to your agency
         </ButtonLink>
       </div>
     </div>
@@ -138,7 +138,7 @@ function CtaCard({ t }: { t: TourDetail }) {
 function MobileCtaBar({ t }: { t: TourDetail }) {
   const price = formatFromPrice(t.from_price);
   return (
-    <TripActionsBar plan={planHref(t)} ask={planHref(t, true)} askLabel="Ask an advisor" price={price && (
+    <TripActionsBar plan={planHref(t)} ask={planHref(t, true)} askLabel="Send to your agency" price={price && (
       <p className="mx-auto mb-2 max-w-page text-small text-k-ink">
         From <span className="font-semibold">{price}</span> per person
         <span className="text-k-muted"> · suggested, 2 travellers</span>

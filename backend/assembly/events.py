@@ -20,7 +20,7 @@ import json
 from typing import Any, Optional, Protocol
 
 from backend.assembly import sequencing
-from backend.shared import component_ids
+from backend.shared import component_ids, tour_days
 
 # AA-1152 (tp-037): add_addon / remove_addon, the AA add-ons picked on a day card (backend/assembly/day_addons.py).
 VALID_EVENTS = {"add_component", "remove_component", "reorder", "sent", "add_day", "remove_day", "add_addon",
@@ -116,6 +116,9 @@ async def _components_and_missing(conn: _Conn, trip_id: str) -> tuple[list[dict]
         return [], []
     comp_rows = await conn.fetch(COMPONENTS_SQL, present)
     by_id = {str(r["id"]): _segment_fields(dict(r)) for r in comp_rows}
+    # AA-1439: each stop carries its tour's published day count and first / last stop day (shared/tour_days.py), so
+    # the trip panel counts a whole tour as the tour page does instead of one day per stop day.
+    tour_days.attach(by_id.values(), await tour_days.facts(conn, (c.get("source_tour_id") for c in by_id.values())))
     # preserve add order for stable fallback
     return [by_id[cid] for cid in present if cid in by_id], [cid for cid in present if cid not in by_id]
 
@@ -223,6 +226,8 @@ async def current_itinerary_and_missing(conn: _Conn, trip_id: str) -> tuple[list
             "country_iso2": e.get("country_iso2"),
             # AA-847 slice 6d: the day's stretch of a line (None when the stop is not on a line)
             **{k: e.get(k) for k in SEGMENT_KEYS},
+            # AA-1439: the tour's published day count and first / last stop day (shared/tour_days.py)
+            **{k: e.get(k) for k in tour_days.FACT_KEYS},
         }
         for e in itinerary
     ], missing

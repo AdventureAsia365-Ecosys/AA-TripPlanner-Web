@@ -1202,6 +1202,28 @@ async def test_aa1041_stops_read_over_the_views(pool):
         assert s["source_tour_id"] in ("src-a", "src-b") and isinstance(s["source_day_index"], int)
 
 
+async def test_aa1439_tour_days_read_over_the_views(pool):
+    """AA-1439: the tour day facts read runs over the catalog views. src-a is published as 4 days with stops on days
+    1-4; a length the catalog does not know falls back to the published days (v_tour_day); a component without an
+    embedding (the routes never pin it) does not move the last stop day; /browse/stops carries the facts."""
+    from backend.shared import tour_days
+
+    got = await tour_days.facts(pool, ["src-a", "src-b", "src-unknown"])
+    assert got["src-a"] == {"tour_days": 4, "tour_first_stop_day": 1, "tour_last_stop_day": 4}
+    assert got["src-b"]["tour_days"] == 3 and "src-unknown" not in got
+    await pool.execute("UPDATE catalog.v_tour SET duration_days = NULL WHERE source_id = 'src-b'")
+    await pool.execute("UPDATE catalog.v_tour_component SET embedding = NULL "
+                       "WHERE source_id = 'src-b' AND day_index = 3")
+    got = await tour_days.facts(pool, ["src-b"])
+    assert got["src-b"] == {"tour_days": 3, "tour_first_stop_day": 1, "tour_last_stop_day": 2}
+    (cid,) = [str(r["component_id"]) for r in await pool.fetch(
+        "SELECT component_id FROM catalog.v_tour_component WHERE source_id = 'src-a' AND day_index = 2")]
+    status, body = await _get(pool, "/browse/stops", {"ids": cid})
+    assert status == 200
+    (stop,) = body["stops"]
+    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"]) == (4, 1, 4)
+
+
 async def test_aa1041_chat_tools_read_over_the_views(pool):
     """AA-1041 slice 2: the planning chat's catalog tools run their SQL over the catalog views (column names from the
     live dump: v_tour.summary / lifecycle_stage, v_tour_component, v_destination); a retired tour is never offered,

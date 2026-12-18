@@ -10,7 +10,7 @@ import pytest
 from backend import config
 from backend.browse import handler as h
 from backend.browse import stops as stops_mod
-from backend.shared import component_ids
+from backend.shared import component_ids, tour_days
 
 A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 B = "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e"
@@ -21,11 +21,16 @@ class _Pool:
     ``redirects``; records the stops statements in ``sql`` and the id reads in ``id_reads`` (S307: the read runs
     through fetch_place_read, so acquire / transaction / the two SET LOCAL statements are part of the call)."""
 
-    def __init__(self, rows=(), *, redirects=None, id_map=None):
+    def __init__(self, rows=(), *, redirects=None, id_map=None, tours=()):
         self.rows, self.sql, self.setup, self.id_reads = list(rows), [], [], []
         self.moves = {component_ids.REDIRECT_SQL: redirects or {}, component_ids.MAP_SQL: id_map or {}}
+        # AA-1439: the tour day facts read (shared/tour_days.py), recorded apart in ``tour_reads``
+        self.tours, self.tour_reads = list(tours), []
 
     async def fetch(self, query, *args):
+        if query == tour_days.TOUR_DAYS_SQL:
+            self.tour_reads.append(list(args[0]))
+            return [t for t in self.tours if t["source_id"] in args[0]]
         if query in self.moves:
             self.id_reads.append((query, list(args[0])))
             return [{"old_id": i, "new_id": n} for i, n in self.moves[query].items() if i in args[0]]
@@ -206,3 +211,22 @@ async def test_an_unreadable_redirect_view_serves_the_ids_as_they_are(monkeypatc
     monkeypatch.setattr(pool, "fetch", _fetch)
     assert [s["id"] for s in await _stops(pool, A, B)] == [A]
     assert "component_redirect_unreadable" in capsys.readouterr().out
+
+
+async def test_aa1439_each_stop_carries_its_tour_day_facts():
+    """AA-1439: one facts read for the distinct tours of the answer; each stop names its tour's published day count and
+    first / last stop day, so the share view counts a whole tour as its tour page does."""
+    pool = _Pool([_row(A, "Morning market", None), _row(B, "Old town walk", None)],
+                 tours=[{"source_id": "src-x", "tour_days": 6, "tour_first_stop_day": 2, "tour_last_stop_day": 5}])
+    stops = await _stops(pool, A, B)
+    assert pool.tour_reads == [["src-x"]]
+    for s in stops:
+        assert (s["tour_days"], s["tour_first_stop_day"], s["tour_last_stop_day"]) == (6, 2, 5)
+
+
+async def test_aa1439_an_unknown_tour_gives_no_facts_and_an_empty_answer_reads_nothing():
+    pool = _Pool([_row(A, "Morning market", None)])
+    (stop,) = await _stops(pool, A)
+    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"]) == (None, None, None)
+    empty = _Pool([])
+    assert await _stops(empty, A) == [] and empty.tour_reads == []

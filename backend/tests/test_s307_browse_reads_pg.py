@@ -27,6 +27,7 @@ import pytest
 asyncpg = pytest.importorskip("asyncpg")
 
 from backend.browse import stops as stops_mod  # noqa: E402
+from backend.shared import tour_days  # noqa: E402
 from backend.tests.test_places_source_pg import (  # noqa: E402,F401  (pytest fixtures used by name)
     catalog_rows,
     load_catalog_views,
@@ -69,6 +70,14 @@ async def _load(conn, seed: int) -> dict:
         "CREATE TABLE tripplanner.component_id_map (old_id uuid PRIMARY KEY, new_id uuid NOT NULL); "
         f"GRANT USAGE ON SCHEMA tripplanner TO {conn.reader}; "
         f"GRANT SELECT ON tripplanner.component_id_map, catalog.v_component_redirect TO {conn.reader}")
+    # AA-1439: the endpoint adds each stop's tour day facts (shared/tour_days.py); stand-in v_tour / v_tour_day, every
+    # tour published as long as its last component day
+    await conn.execute(
+        "CREATE TABLE catalog.v_tour (source_id text, tour_id uuid, duration_days int); "
+        "CREATE TABLE catalog.v_tour_day (tour_id uuid, day_number int); "
+        "INSERT INTO catalog.v_tour SELECT source_id, NULL, max(day_index) FROM catalog.v_tour_component "
+        "GROUP BY source_id; "
+        f"GRANT SELECT ON catalog.v_tour, catalog.v_tour_day TO {conn.reader}")
     await conn.execute(f"SET ROLE {conn.reader}")
     return g
 
@@ -146,7 +155,10 @@ async def test_s307_stops_endpoint_answers_as_before(views_pool, monkeypatch):
     got = await stops_mod.stops(",".join(ids + [str(uuid.UUID(int=7))]), pool=views_pool)
     old = await views_pool.fetch(STOPS_SQL_AA1041, [uuid.UUID(i) for i in ids])
     expected = {"stops": [stops_mod._stop(r) for r in sorted(old, key=lambda r: r["id"])]}
+    # AA-1439: the same stops plus their tour day facts (a published length and a first / last stop day each)
+    facts = {s["id"]: {k: s.pop(k) for k in tour_days.FACT_KEYS} for s in got["stops"]}
     assert got == expected and len(got["stops"]) == 20
+    assert all(f["tour_days"] and f["tour_first_stop_day"] and f["tour_last_stop_day"] for f in facts.values())
     # the read left the session settings as they were (SET LOCAL ended with its transaction)
     assert await views_pool.fetchval("SHOW plan_cache_mode") == "auto"
 

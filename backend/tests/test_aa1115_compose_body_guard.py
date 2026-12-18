@@ -16,6 +16,7 @@ import inspect
 import re
 
 from backend.assembly import agent, events
+from backend.shared import tour_days
 
 # The fields of an itinerary entry the narration prompt may read (catalogue text and the day position).
 PROMPT_FIELDS = {"day", "name", "text_extract"}
@@ -26,7 +27,9 @@ ITINERARY_KEYS = {
     "day", "component_id", "name", "text_extract", "source_tour_id", "source_day_index", "destination_id",
     "destination_name", "lat", "lng", "located_by", "precision", *events.SEGMENT_KEYS,
     "country", "country_iso2",   # AA-1223: the place's catalogue country (v_destination)
+    *tour_days.FACT_KEYS,        # AA-1439: the tour's published day count and first / last stop day (catalogue)
 }
+SPREAD_KEYS = set(events.SEGMENT_KEYS) | set(tour_days.FACT_KEYS)
 
 SENTINELS = {
     "customer_email": "ivo.tarrant@example.invalid",
@@ -121,10 +124,12 @@ def test_the_itinerary_entry_carries_catalogue_and_position_fields_only():
     assert len(dicts) == 1, "one entry shape"
     literal = {k.value for k in dicts[0].keys if isinstance(k, ast.Constant)}
     spread = [v for k, v in zip(dicts[0].keys, dicts[0].values) if k is None]
-    assert literal | set(events.SEGMENT_KEYS) <= ITINERARY_KEYS
-    assert literal == ITINERARY_KEYS - set(events.SEGMENT_KEYS)
-    # The only spread is the line-segment keys (`**{k: e.get(k) for k in SEGMENT_KEYS}`).
-    assert len(spread) == 1 and "SEGMENT_KEYS" in ast.unparse(spread[0])
+    assert literal | SPREAD_KEYS <= ITINERARY_KEYS
+    assert literal == ITINERARY_KEYS - SPREAD_KEYS
+    # The only spreads are the line-segment keys (`**{k: e.get(k) for k in SEGMENT_KEYS}`) and, AA-1439, the tour day
+    # facts (`**{k: e.get(k) for k in tour_days.FACT_KEYS}`).
+    assert sorted(ast.unparse(v).split(" in ")[-1].rstrip("}") for v in spread) == ["SEGMENT_KEYS",
+                                                                                   "tour_days.FACT_KEYS"]
 
 
 def test_the_component_read_selects_catalogue_views_only():

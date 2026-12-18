@@ -77,7 +77,8 @@ async def test_events_fold_resolves_ids_from_before_the_flip():
         ("FROM tripplanner.trip_events", [_event("add_component", OLD_A), _event("add_component", OLD_B),
                                           _event("add_component", NEW_C), _event("remove_component", NEW_A)]),
         ("tripplanner.component_id_map", [{"old_id": OLD_A, "new_id": NEW_A}, {"old_id": OLD_B, "new_id": NEW_B}]),
-        ("FROM catalog.v_tour_component", [_comp(NEW_B, VTE, 1, "Vientiane"), _comp(NEW_C, LPB, 2, "Luang Prabang")]),
+        # AA-1439: the components read by its own start (the tour day facts read also names v_tour_component)
+        ("SELECT c.component_id AS id", [_comp(NEW_B, VTE, 1, "Vientiane"), _comp(NEW_C, LPB, 2, "Luang Prabang")]),
     ])
     got = await events._current_components(pool, "trip")  # noqa: SLF001
     assert [c["id"] for c in got] == [NEW_B, NEW_C]
@@ -96,7 +97,7 @@ async def test_a_reorder_from_before_the_flip_keeps_its_order():
 async def test_current_itinerary_carries_located_by_and_precision():
     pool = RecordingPool([
         ("FROM tripplanner.trip_events", [_event("add_component", NEW_C)]),
-        ("FROM catalog.v_tour_component", [_comp(NEW_C, LPB, 2, "Luang Prabang") | {"precision": "area",
+        ("SELECT c.component_id AS id", [_comp(NEW_C, LPB, 2, "Luang Prabang") | {"precision": "area",
                                                                                    "located_by": "llm"}]),
     ])
     (entry,) = await events.current_itinerary(pool, "trip")

@@ -8,6 +8,8 @@ import { defineMessages, translator, type Catalog, type Lang, type Messages, typ
 import { ADDONS } from "./dayAddons.messages.ts"; // AA-1152: the day cards' AA add-ons
 
 const n_ = (n: number, one: string, many: string) => (n === 1 ? one : many);
+// AA-1439: an agency name or "your travel agency" at the start of a sentence.
+const capitalise = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 // The planner's filter values (lib/types.ts ACTIVITIES, INTENSITIES) in Vietnamese.
 const VALUE_VI: Record<string, string> = {
@@ -88,7 +90,7 @@ export const TRIP = defineMessages(
     step2Title: "Pin what interests you",
     step2Body: "Click a map marker, then add an experience to your trip.",
     step3Title: "Reorder & send",
-    step3Body: "Drag the handles to reorder days and stops, then send the draft to an advisor.",
+    step3Body: "Drag the handles to reorder days and stops, then send the draft to your agency.",
     tipLead: "Tip: try the search box to find experiences by activity, like",
     tipExample1: "“tea plantation trek”",
     tipOr: "or",
@@ -102,7 +104,7 @@ export const TRIP = defineMessages(
     tourDay: (from: number, to: number) => `tour day ${from}${to !== from ? `–${to}` : ""}`,
     transfer: "transfer",
     gap: (from: string, to: string, reason: string) =>
-      `${from} → ${to}: ${reason}. Your advisor can suggest a bridge, or pick places on the same route.`,
+      `${from} → ${to}: ${reason}. Your agency can suggest a bridge, or pick places on the same route.`,
     tooLong: (days: string) => `This trip is ${days} — quite long. You can keep adding, but consider trimming for a smoother journey.`,
     gettingThere: "Getting there",
     flyInto: "Fly into",
@@ -126,7 +128,7 @@ export const TRIP = defineMessages(
     kindEndDay: "Extra day at the end",
     reorderHelp:
       "Drag a handle, or use the arrow keys on it, to reorder days and stops. Distances are rough estimates and travel " +
-      "modes are suggestions — your advisor arranges the real transfers, boats and flights for an adventure route.",
+      "modes are suggestions — your agency arranges the real transfers, boats and flights for an adventure route.",
     alsoLike: "You might also like",
     basedOnPins: "Based on what you've pinned.",
     narrationTitle: "Day-by-day narration",
@@ -134,10 +136,11 @@ export const TRIP = defineMessages(
     regenerate: "Regenerate",
     compose: "✨ Compose",
     dayN: (n: number) => `Day ${n}`,
-    sentToAgency: "✓ Sent to advisor",
+    // AA-1439: AA sells only through agencies, so the hand-off names the agency (its name on its own planner)
+    sentToAgency: (agency: string) => `✓ Sent to ${agency}`,
     sendTo: (agency: string) => `Send to ${agency}`,
-    sendToAdvisor: "Send to an advisor",
-    confirmsLogistics: "An advisor confirms logistics before anything is booked.",
+    sendToYourAgency: "Send to your agency",
+    confirmsLogistics: (agency: string) => `${capitalise(agency)} confirms every detail before anything is booked.`,
     // AA-1264: under "Share this trip" on the AA demo (no advisor hand-off there)
     shareWithAgency: "Share the link with your travel agency: they plan the details and book the trip with you.",
     poweredBy: "Powered by",
@@ -160,7 +163,7 @@ export const TRIP = defineMessages(
     step2Title: "Ghim điều bạn quan tâm",
     step2Body: "Bấm vào một điểm trên bản đồ, rồi thêm một trải nghiệm vào chuyến đi.",
     step3Title: "Sắp xếp và gửi",
-    step3Body: "Kéo tay nắm để sắp xếp lại ngày và điểm dừng, rồi gửi bản nháp cho chuyên viên tư vấn.",
+    step3Body: "Kéo tay nắm để sắp xếp lại ngày và điểm dừng, rồi gửi bản nháp cho đại lý của bạn.",
     tipLead: "Mẹo: dùng ô tìm kiếm để tìm trải nghiệm theo hoạt động, ví dụ",
     tipExample1: "“đi bộ đồi chè”",
     tipOr: "hoặc",
@@ -174,7 +177,7 @@ export const TRIP = defineMessages(
     tourDay: (from: number, to: number) => `ngày ${from}${to !== from ? `–${to}` : ""} của tour`,
     transfer: "di chuyển",
     gap: (from: string, to: string, reason: string) =>
-      `${from} → ${to}: ${reason}. Chuyên viên tư vấn có thể gợi ý chặng nối, hoặc bạn chọn các điểm trên cùng tuyến.`,
+      `${from} → ${to}: ${reason}. Đại lý của bạn có thể gợi ý chặng nối, hoặc bạn chọn các điểm trên cùng tuyến.`,
     tooLong: (days: string) => `Chuyến đi này dài ${days} — khá dài. Bạn vẫn có thể thêm, nhưng nên rút gọn để hành trình nhẹ nhàng hơn.`,
     gettingThere: "Đến nơi",
     flyInto: "Bay đến",
@@ -198,7 +201,7 @@ export const TRIP = defineMessages(
     kindEndDay: "Thêm ngày ở cuối",
     reorderHelp:
       "Kéo tay nắm, hoặc dùng phím mũi tên trên đó, để sắp xếp lại ngày và điểm dừng. Khoảng cách chỉ là ước tính và " +
-      "cách di chuyển là gợi ý — chuyên viên tư vấn sẽ sắp xếp xe, thuyền và chuyến bay thật cho hành trình.",
+      "cách di chuyển là gợi ý — đại lý của bạn sẽ sắp xếp xe, thuyền và chuyến bay thật cho hành trình.",
     alsoLike: "Có thể bạn cũng thích",
     basedOnPins: "Dựa trên những gì bạn đã ghim.",
     narrationTitle: "Mô tả từng ngày",
@@ -206,10 +209,10 @@ export const TRIP = defineMessages(
     regenerate: "Soạn lại",
     compose: "✨ Soạn",
     dayN: (n: number) => `Ngày ${n}`,
-    sentToAgency: "✓ Đã gửi cho chuyên viên tư vấn",
+    sentToAgency: (agency: string) => `✓ Đã gửi cho ${agency}`,
     sendTo: (agency: string) => `Gửi cho ${agency}`,
-    sendToAdvisor: "Gửi cho chuyên viên tư vấn",
-    confirmsLogistics: "Chuyên viên tư vấn xác nhận mọi chi tiết trước khi đặt dịch vụ.",
+    sendToYourAgency: "Gửi cho đại lý của bạn",
+    confirmsLogistics: (agency: string) => `${capitalise(agency)} xác nhận mọi chi tiết trước khi đặt dịch vụ.`,
     shareWithAgency: "Gửi liên kết cho đại lý du lịch của bạn: họ lo các chi tiết và đặt chuyến đi cùng bạn.",
     poweredBy: "Vận hành bởi",
     yourAgency: "đại lý du lịch của bạn",
@@ -524,7 +527,7 @@ export const TOURS = defineMessages(
     loadError: "We couldn't load tours right now.",
     tryAgain: "Try again",
     routeError: "Couldn't load this route. Try again.",
-    notOnMap: "Not on the planner map yet — ask an advisor.",
+    notOnMap: "Not on the planner map yet — ask your agency.",
     list: "Tours list",
     changeCountry: "Change the country on the Map view.",
     sort: "Sort",
@@ -555,7 +558,7 @@ export const TOURS = defineMessages(
     loadError: "Chúng tôi chưa tải được danh sách tour lúc này.",
     tryAgain: "Thử lại",
     routeError: "Chưa tải được tuyến này. Hãy thử lại.",
-    notOnMap: "Chưa có trên bản đồ — hãy hỏi chuyên viên tư vấn.",
+    notOnMap: "Chưa có trên bản đồ — hãy hỏi đại lý của bạn.",
     list: "Danh sách tour",
     changeCountry: "Đổi quốc gia ở chế độ Bản đồ.",
     sort: "Sắp xếp",
@@ -585,10 +588,10 @@ export const PREFILL = defineMessages(
     // AA-1264: `share` = the planner ends on "Share this trip" (the AA demo, lib/advisorDemo.ts plannerEndAction)
     applied: (tour: string, places: boolean, share: boolean) =>
       `${tour} is on your trip${places ? ", built from its places and our experiences there" : ""}. Make it yours, ` +
-      (share ? "then share it." : "then send it to an advisor."),
+      (share ? "then share it." : "then send it to your agency."),
     missing: (tour: string, country: string, days: string | null, share: boolean) =>
       `${tour} isn't on the planner map yet. We've set ${country}${days ? ` and ${days}` : ""} in the route finder — ` +
-      (share ? "pick a route to start from." : "pick a route, or send this tour to an advisor to tailor it."),
+      (share ? "pick a route to start from." : "pick a route, or send this tour to your agency to tailor it."),
     thisTourCap: "This tour",
     itsCountry: "its country",
     dayN: (n: number) => `Day ${n}`,
@@ -602,10 +605,10 @@ export const PREFILL = defineMessages(
     notNow: "Để sau",
     applied: (tour: string, places: boolean, share: boolean) =>
       `${tour} đã có trong chuyến đi${places ? ", dựng từ các địa điểm của tour và trải nghiệm ở đó" : ""}. Hãy ` +
-      (share ? "chỉnh theo ý bạn rồi chia sẻ." : "chỉnh theo ý bạn rồi gửi cho chuyên viên tư vấn."),
+      (share ? "chỉnh theo ý bạn rồi chia sẻ." : "chỉnh theo ý bạn rồi gửi cho đại lý của bạn."),
     missing: (tour: string, country: string, days: string | null, share: boolean) =>
       `${tour} chưa có trên bản đồ. Chúng tôi đã chọn sẵn ${country}${days ? ` và ${days}` : ""} trong công cụ tìm ` +
-      (share ? "tuyến — hãy chọn một tuyến để bắt đầu." : "tuyến — hãy chọn một tuyến, hoặc gửi tour này cho chuyên viên tư vấn để điều chỉnh."),
+      (share ? "tuyến — hãy chọn một tuyến để bắt đầu." : "tuyến — hãy chọn một tuyến, hoặc gửi tour này cho đại lý của bạn để điều chỉnh."),
     thisTourCap: "Tour này",
     itsCountry: "quốc gia của tour",
     dayN: (n: number) => `Ngày ${n}`,
