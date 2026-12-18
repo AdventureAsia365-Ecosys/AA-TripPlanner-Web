@@ -217,16 +217,17 @@ async def test_aa1439_each_stop_carries_its_tour_day_facts():
     """AA-1439: one facts read for the distinct tours of the answer; each stop names its tour's published day count and
     first / last stop day, so the share view counts a whole tour as its tour page does."""
     pool = _Pool([_row(A, "Morning market", None), _row(B, "Old town walk", None)],
-                 tours=[{"source_id": "src-x", "tour_days": 6, "tour_first_stop_day": 2, "tour_last_stop_day": 5}])
+                 tours=[{"source_id": "src-x", "tour_days": 6, "tour_first_stop_day": 2, "tour_last_stop_day": 5,
+                         "tour_stop_days": 3}])
     stops = await _stops(pool, A, B)
     assert pool.tour_reads == [["src-x"]]
     for s in stops:
-        assert (s["tour_days"], s["tour_first_stop_day"], s["tour_last_stop_day"]) == (6, 2, 5)
+        assert (s["tour_days"], s["tour_first_stop_day"], s["tour_last_stop_day"], s["tour_stop_days"]) == (6, 2, 5, 3)
 
 
 async def test_aa1439_an_unknown_tour_gives_no_facts_and_an_empty_answer_reads_nothing():
     pool = _Pool([_row(A, "Morning market", None)])
     (stop,) = await _stops(pool, A)
-    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"]) == (None, None, None)
+    assert all(stop[k] is None for k in tour_days.FACT_KEYS)
     empty = _Pool([])
     assert await _stops(empty, A) == [] and empty.tour_reads == []

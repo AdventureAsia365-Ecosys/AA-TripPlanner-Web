@@ -6,11 +6,14 @@
 //   tour_days            the tour's published day count (catalog.v_tour.duration_days, else its published days)
 //   tour_first_stop_day  the first tour day with a stop the planner can pin
 //   tour_last_stop_day   the last one
-// A tour's stops count the tour days from the first to the last stop they hold (a day without a stop in between is a
-// day of the tour too). Holding the tour's first stop day adds the days before it (arrival); holding its last stop day
-// adds the days after it (departure), so the whole tour counts exactly its published days, and a part of a tour (one
-// segment of a two-tour route) counts only its own days. Never more than the published days. A stop without a tour, or
-// whose tour facts are unknown (an older answer), counts one day per trip day, as before.
+//   tour_stop_days       how many tour days have such a stop (a tour route pins one stop on each of them)
+// A trip holding a stop on every pinnable day of a tour holds the whole tour (applied from its page, its card or a
+// route proposal): it counts exactly the published days, arrival and departure days without a stop included. Anything
+// less (places pinned one by one from the map, one segment of a two-tour route) counts only the tour days from its
+// first to its last held stop (a day without a stop in between is a day of the tour too), never the days outside them.
+// When the stop day count is unknown (an answer from before it), the whole tour needs both its first and its last stop
+// day. Never more than the published days. A stop without a tour, or whose tour facts are unknown (an older answer),
+// counts one day per trip day, as before.
 
 export interface TourDayStop {
   day: number;
@@ -19,9 +22,12 @@ export interface TourDayStop {
   tour_days?: number | null;
   tour_first_stop_day?: number | null;
   tour_last_stop_day?: number | null;
+  tour_stop_days?: number | null;
 }
 
-export type TourFacts = Pick<TourDayStop, "tour_days" | "tour_first_stop_day" | "tour_last_stop_day">;
+export type TourFacts = Pick<
+  TourDayStop, "tour_days" | "tour_first_stop_day" | "tour_last_stop_day" | "tour_stop_days"
+>;
 
 const positive = (v: number | null | undefined): number | null =>
   typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
@@ -34,9 +40,11 @@ export function tourBlockDays(indices: readonly number[], facts: TourFacts): num
   const hi = Math.max(...indices);
   const first = positive(facts.tour_first_stop_day);
   const last = positive(facts.tour_last_stop_day);
-  const from = first !== null && lo <= first ? 1 : lo;
-  const to = last !== null && hi >= last ? total : hi;
-  return Math.max(1, Math.min(total, to - from + 1));
+  const stopDays = positive(facts.tour_stop_days);
+  const bothEnds = first !== null && last !== null && lo <= first && hi >= last;
+  const everyStopDay = stopDays === null || new Set(indices).size >= stopDays;
+  if (bothEnds && everyStopDay) return total;
+  return Math.max(1, Math.min(total, hi - lo + 1));
 }
 
 /** The trip's day count (the added days of the trip panel are counted by the caller). */

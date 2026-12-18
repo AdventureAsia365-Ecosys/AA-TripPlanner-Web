@@ -160,7 +160,7 @@ async def test_s307_stops_endpoint_answers_as_before(views_pool, monkeypatch):
     # AA-1439: the same stops plus their tour day facts (a published length and a first / last stop day each)
     facts = {s["id"]: {k: s.pop(k) for k in tour_days.FACT_KEYS} for s in got["stops"]}
     assert got == expected and len(got["stops"]) == 20
-    assert all(f["tour_days"] and f["tour_first_stop_day"] and f["tour_last_stop_day"] for f in facts.values())
+    assert all(all(f.values()) for f in facts.values())
     # the read left the session settings as they were (SET LOCAL ended with its transaction)
     assert await views_pool.fetchval("SHOW plan_cache_mode") == "auto"
 
@@ -189,16 +189,17 @@ async def test_aa1439_tour_days_read_over_the_views(pool):
     1-4; a length the catalog does not know falls back to the published days (v_tour_day); a component without an
     embedding (the routes never pin it) does not move the last stop day; /browse/stops carries the facts."""
     got = await tour_days.facts(pool, ["src-a", "src-b", "src-unknown"])
-    assert got["src-a"] == {"tour_days": 4, "tour_first_stop_day": 1, "tour_last_stop_day": 4}
+    assert got["src-a"] == {"tour_days": 4, "tour_first_stop_day": 1, "tour_last_stop_day": 4, "tour_stop_days": 4}
     assert got["src-b"]["tour_days"] == 3 and "src-unknown" not in got
     await pool.execute("UPDATE catalog.v_tour SET duration_days = NULL WHERE source_id = 'src-b'")
     await pool.execute("UPDATE catalog.v_tour_component SET embedding = NULL "
                        "WHERE source_id = 'src-b' AND day_index = 3")
     got = await tour_days.facts(pool, ["src-b"])
-    assert got["src-b"] == {"tour_days": 3, "tour_first_stop_day": 1, "tour_last_stop_day": 2}
+    assert got["src-b"] == {"tour_days": 3, "tour_first_stop_day": 1, "tour_last_stop_day": 2, "tour_stop_days": 2}
     (cid,) = [str(r["component_id"]) for r in await pool.fetch(
         "SELECT component_id FROM catalog.v_tour_component WHERE source_id = 'src-a' AND day_index = 2")]
     status, body = await _get(pool, "/browse/stops", {"ids": cid})
     assert status == 200
     (stop,) = body["stops"]
-    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"]) == (4, 1, 4)
+    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"], stop["tour_stop_days"]) == (
+        4, 1, 4, 4)
