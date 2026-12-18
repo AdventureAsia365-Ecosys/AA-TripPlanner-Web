@@ -125,7 +125,7 @@ demo unless `live`, is only the fallback) and
 tenant's CRM (`lead.submitted.v1`). Since AA-1264 (S306) the AA demo does not even offer that button: its trip panel
 ends on **"Share this trip"** (the footer's primary, `lib/advisorDemo.ts` `plannerEndAction`, `components/ShareTrip.tsx`
 variant `primary`; a phone hands the read-only link to its share sheet) + "Print or save as PDF"; an agency tenant's
-planner (or the hand-off setting off) keeps "Send to {agency}". On a phone a planner URL carrying a tour opens on the
+planner (or the hand-off setting off) keeps "Send to {agency}" (AA-1439: every call to action names the agency, "Send to your agency" where no agency is known; the trip counts a tour's published days, `lib/tripDays.ts`). On a phone a planner URL carrying a tour opens on the
 map (where the add-to-trip prompt shows) and moves to the trip view by itself once the route is applied, and a planner opened with a saved trip frames its stops on the map once (`lib/tripFrame.ts`).
 Journey J1 (home → country → tour → "Customise this trip" → "Share this trip", at most 5 taps at 1440 and 390) runs in
 `e2e/visual/journey.spec.ts` (report-only step of `visual.yml`; the trip calls are mocked).
