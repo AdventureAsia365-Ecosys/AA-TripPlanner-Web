@@ -14,6 +14,7 @@ import { kindLabel, placeKind } from "@/lib/placeIcon";
 import { printInLightTheme } from "@/lib/printTheme";
 import { decodeShare, parseStartDate, tripIcs, type SharedTrip } from "@/lib/shareTrip";
 import { formatDays } from "@/lib/text";
+import { tripDayCount } from "@/lib/tripDays";
 import { PlaceIcon } from "@/components/ActivityIcon";
 import StopPhoto from "@/components/StopPhoto";
 import { Button, ButtonLink } from "@/ui/Button";
@@ -23,6 +24,11 @@ import { EmptyState, ErrorState, LoadingState } from "@/ui/States";
 const ADDED_LABEL = { extra_night: "Extra night", free_day: "Free day", extend_end: "Extra day at the end" } as const;
 
 type Loaded = { key: string; stops: Map<string, StopDetail>; failed: boolean };
+
+// AA-1439: who confirms the plan (the agency's name on its own page; AA sells only through agencies).
+function confirmerOf(agencyName: string | null): string {
+  return agencyName ?? "your travel agency";
+}
 
 function readFragment(): SharedTrip {
   return typeof window === "undefined" ? { ids: [], added: [] } : decodeShare(window.location.hash);
@@ -73,7 +79,8 @@ export default function SharedTripView({ planHref, agencyName }: { planHref: str
   const title = agencyName ? `Trip plan · ${agencyName}` : "Trip plan";
   const missing = shared && days ? shared.ids.length - days.reduce((n, d) => n + d.stops.length, 0) : 0;
   const added = shared?.added ?? [];
-  const totalDays = (days?.length ?? 0) + added.length;
+  // AA-1439: a tour counts its published days, as its card and page say (lib/tripDays.ts), like the trip panel.
+  const totalDays = tripDayCount(days?.flatMap((d) => d.stops) ?? []) + added.length;
   const startDate = parseStartDate(start);
 
   const downloadIcs = () => {
@@ -219,8 +226,8 @@ export default function SharedTripView({ planHref, agencyName }: { planHref: str
       <div className="mt-6">{body}</div>
 
       <p className="mt-6 text-small text-k-muted">
-        A draft plan built from real tours. Places and timings are confirmed by the travel advisor before anything is
-        booked.
+        A draft plan built from real tours. Places and timings are confirmed by {confirmerOf(agencyName)} before anything
+        is booked.
       </p>
     </main>
   );

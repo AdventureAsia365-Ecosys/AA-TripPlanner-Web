@@ -104,6 +104,12 @@ export interface StopDetail {
   precision: string | null;
   photo_url: string | null;
   photo_url_small: string | null;
+  // AA-1439: the tour's published day count, first / last stop day and stop day count (lib/tripDays.ts); absent in an
+  // older answer.
+  tour_days?: number | null;
+  tour_first_stop_day?: number | null;
+  tour_last_stop_day?: number | null;
+  tour_stop_days?: number | null;
 }
 const STOP_BATCH = 50;
 const stopCache = new Map<string, StopDetail>();

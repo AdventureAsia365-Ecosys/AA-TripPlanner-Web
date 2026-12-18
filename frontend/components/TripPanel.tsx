@@ -25,6 +25,7 @@ import { isAgencyPlanner } from "@/lib/leadForm";
 import { plannerAgency, plannerTenant } from "@/lib/plannerTenant";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { TRIP, formatDaysIn } from "@/lib/planner.messages";
+import { tripDayCount } from "@/lib/tripDays";
 
 // AA-1160: the added-day kinds, in the planner's language (lib/planner.messages.ts TRIP).
 const DAY_KIND_KEY = { extra_night: "kindExtraNight", free_day: "kindFreeDay", extend_end: "kindEndDay" } as const;
@@ -108,8 +109,9 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
   const t = usePlannerT(TRIP);
   const lang = usePlannerLang();
   const days = (n: number) => formatDaysIn(n, lang);
-  // Several activities of one AA tour day share a day (AA-674), so count distinct days.
-  const tripDays = new Set(itinerary.map((d) => d.day)).size;
+  // AA-1439: a tour counts its published days, as its card and page say (lib/tripDays.ts); several activities of one AA
+  // tour day still share a day (AA-674).
+  const tripDays = tripDayCount(itinerary);
   const totalDays = tripDays + customDays.length;
   const [showReg, setShowReg] = useState(false);
   const [reg, setReg] = useState({ name: "", phone: "", email: "", consent: false });
@@ -217,7 +219,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
       setDemoNotice(true);
     } else if (res.ok) {
       setShowReg(false);
-      setSentMsg("Sent to an advisor. They'll be in touch shortly.");
+      setSentMsg(`Sent to ${agencyName}. They'll be in touch shortly.`);
     } else if (res.needsRegistration) {
       setShowReg(true);
     } else {
@@ -625,12 +627,12 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
                 disabled={sent}
                 className="aa-focus w-full rounded-xl bg-k-accent px-3 py-2.5 text-sm font-semibold text-k-on-accent shadow-aa-sm transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {sent ? t("sentToAgency") : agency ? t("sendTo", agencyName) : t("sendToAdvisor")}
+                {sent ? t("sentToAgency", agencyName) : agency ? t("sendTo", agencyName) : t("sendToYourAgency")}
               </button>
             ) : (
               <div className="space-y-2">
                 <p className="text-xs text-k-muted">
-                  Add your details so an advisor can turn this draft into a
+                  Add your details so {agencyName} can turn this draft into a
                   bookable itinerary.
                 </p>
                 <input
@@ -689,7 +691,7 @@ export default function TripPanel({ onShowOnMap }: { onShowOnMap?: () => void } 
               </div>
             )}
             <p className="mt-2 text-center text-xs text-k-muted">
-              {endAction === "share" ? t("shareWithAgency") : t("confirmsLogistics")}
+              {endAction === "share" ? t("shareWithAgency") : t("confirmsLogistics", agencyName)}
             </p>
             {/* BO-8 (root ADR 0019 b8): the "Powered by" badge only when the agency's tp.branding flag is on (off by
                 default; lib/brand.ts poweredBy); small, nofollow, never inside an AI text block. */}

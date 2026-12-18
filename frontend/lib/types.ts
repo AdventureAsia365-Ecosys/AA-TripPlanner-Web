@@ -80,6 +80,13 @@ export interface ItineraryDay extends SegmentFields {
   // AA-1223: the place's own country (CIS v_destination; the trip panel's "Getting there" and countries count).
   country?: string | null;
   country_iso2?: string | null;
+  // AA-1439: the stop's tour's published day count, first / last stop day and stop day count
+  // (backend/shared/tour_days.py), so the trip counts a whole tour as its page does (lib/tripDays.ts). Absent in an
+  // older answer.
+  tour_days?: number | null;
+  tour_first_stop_day?: number | null;
+  tour_last_stop_day?: number | null;
+  tour_stop_days?: number | null;
   // AA-986 L6: GET /trip marks every served stop available (mutation answers leave it out).
   available?: true;
   reason?: null;

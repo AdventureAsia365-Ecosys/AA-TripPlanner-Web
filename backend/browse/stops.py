@@ -7,6 +7,8 @@ One answer serves two readers:
   .cover_photo_path``, the photo coverage of AA-997), and the stop's activity for its icon;
 - the read-only share / print view (``/plan/shared#s=<ids>``): the shared link carries component ids only, never text,
   so the page shows only what the CIS catalog says about those stops (no text someone typed into a link).
+AA-1439: each stop also carries its tour's published day count and first / last stop day (``backend/shared/tour_days.py``,
+one more catalog read for the distinct tours), so both readers count a whole tour as its tour page does.
 
 AA-1428: a CIS place rebuild can change a stop's component id, and a shared link keeps the id it was made with for ever.
 The asked ids are resolved first by the helper the saved trips use (``backend/shared/component_ids.id_map``: the
@@ -27,7 +29,7 @@ from typing import Any, Optional, Protocol
 
 from backend.browse.catalog import fetch_place_read, photo_url
 from backend.browse.shapes import ShapesError, parse_ids
-from backend.shared import component_ids
+from backend.shared import component_ids, tour_days
 
 # Same cap as /browse/shapes: a trip longer than 50 stops is asked in batches by the client.
 MAX_IDS = 50
@@ -96,4 +98,10 @@ async def stops(ids_raw: Optional[str], *, pool: _Pool) -> dict:
     served: dict[str, dict] = {}
     for r in rows:
         served.setdefault(r["id"], _stop(r))
+    # AA-1439: the tour's published day count and first / last stop day, so the share / print view counts a whole
+    # tour as its tour page does (shared/tour_days.py). Catalog data only: the answer stays CDN-cacheable.
+    if served:
+        async with pool.acquire() as conn:
+            by_tour = await tour_days.facts(conn, (s["source_tour_id"] for s in served.values()))
+        tour_days.attach(served.values(), by_tour)
     return {"stops": [{**served[c], "id": i} for i, c in current.items() if c in served]}

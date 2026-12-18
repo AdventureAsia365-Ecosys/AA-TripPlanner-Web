@@ -1,7 +1,7 @@
 // AA-1344 (S300 UI audit C5) — an agency tenant's tour page (/{slug}/tours/{tour}) in the AA tour page's own layout
 // (components/site/TourBody.tsx): gallery, facts, the day-by-day timeline (the agency's "Day N" blocks, lib/tenantTours.ts
 // itineraryDays; other text collapsed under "Full itinerary"), the sticky "Make it yours" card with the agency's
-// from-price or "Price on request", "Ask {agency}", a sticky bar on a phone, the agency's legal links and its "Use of
+// from-price or "Price on request", "Send to {agency}" (AA-1439), a sticky bar on a phone, the agency's legal links and its "Use of
 // AI" terms. The page around it (app/[tenant]/tours/[tour]/page.tsx) renders the agency bar and brand tokens. Nothing
 // of Adventure Asia's: no header, footer, breadcrumb, label, price, reassurances, CTA band, structured data or mark.
 import TourBody, { TripActionsBar } from "@/components/site/TourBody";
@@ -36,7 +36,7 @@ function AgencyCtaCard({ t, agency }: { t: TourDetail; agency: AgencyTourMode })
           <Icon name="route" className="h-4 w-4" /> Customise this trip
         </ButtonLink>
         <ButtonLink href={agency.askHref} variant="secondary" size="lg" className="min-h-12">
-          <Icon name="chat" className="h-4 w-4" /> Ask {agency.name}
+          <Icon name="chat" className="h-4 w-4" /> Send to {agency.name}
         </ButtonLink>
       </div>
     </section>
@@ -76,7 +76,7 @@ export default async function AgencyTourView({ t, agency }: { t: TourDetail; age
         />
       </main>
 
-      <TripActionsBar plan={agency.planHref} ask={agency.askHref} askLabel={`Ask ${agency.name}`} />
+      <TripActionsBar plan={agency.planHref} ask={agency.askHref} askLabel={`Send to ${agency.name}`} />
 
       <footer className="mx-auto max-w-page border-t border-k-line px-gutter py-6 text-caption text-k-muted" data-testid="tenant-tour-legal">
         <ul className="flex flex-wrap gap-4">
