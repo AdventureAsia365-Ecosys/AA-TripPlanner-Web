@@ -1,6 +1,6 @@
 """AA-1439 (step 12) — shared/tour_days.py: the published day count and first / last stop day of the tours a trip's
 stops come from, attached to the assembly itinerary (trip panel). Offline: fake connections; the SQL runs over the
-catalog tables on a local Postgres in test_places_source_pg.py (test_aa1439_tour_days_read_over_the_views)."""
+catalog tables on a local Postgres in test_s307_browse_reads_pg.py (test_aa1439_tour_days_read_over_the_views)."""
 from __future__ import annotations
 
 from backend.assembly import events

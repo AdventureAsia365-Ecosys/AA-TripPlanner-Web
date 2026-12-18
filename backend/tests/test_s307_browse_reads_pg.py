@@ -29,9 +29,11 @@ asyncpg = pytest.importorskip("asyncpg")
 from backend.browse import stops as stops_mod  # noqa: E402
 from backend.shared import tour_days  # noqa: E402
 from backend.tests.test_places_source_pg import (  # noqa: E402,F401  (pytest fixtures used by name)
+    _get,
     catalog_rows,
     load_catalog_views,
     pg_dsn,
+    pool,
     suggest_graph,
     views_pool,
 )
@@ -178,3 +180,25 @@ async def test_aa1428_stops_follow_the_id_map_and_the_cis_redirects(views_pool):
     got = (await stops_mod.stops(",".join([old, twin, loop_a, gone, served]), pool=views_pool))["stops"]
     assert [s["id"] for s in got] == sorted([old, twin, served])
     assert all({**s, "id": served} == {**got[0], "id": served} for s in got)      # one stop, under three ids
+
+
+# AA-1439 (step 12): the tour day facts read (backend/shared/tour_days.py) over the stand-in catalog tables of
+# test_places_source_pg.py (its `pool` fixture); kept here because this module already runs in the CI PostgreSQL job.
+async def test_aa1439_tour_days_read_over_the_views(pool):
+    """AA-1439: the tour day facts read runs over the catalog views. src-a is published as 4 days with stops on days
+    1-4; a length the catalog does not know falls back to the published days (v_tour_day); a component without an
+    embedding (the routes never pin it) does not move the last stop day; /browse/stops carries the facts."""
+    got = await tour_days.facts(pool, ["src-a", "src-b", "src-unknown"])
+    assert got["src-a"] == {"tour_days": 4, "tour_first_stop_day": 1, "tour_last_stop_day": 4}
+    assert got["src-b"]["tour_days"] == 3 and "src-unknown" not in got
+    await pool.execute("UPDATE catalog.v_tour SET duration_days = NULL WHERE source_id = 'src-b'")
+    await pool.execute("UPDATE catalog.v_tour_component SET embedding = NULL "
+                       "WHERE source_id = 'src-b' AND day_index = 3")
+    got = await tour_days.facts(pool, ["src-b"])
+    assert got["src-b"] == {"tour_days": 3, "tour_first_stop_day": 1, "tour_last_stop_day": 2}
+    (cid,) = [str(r["component_id"]) for r in await pool.fetch(
+        "SELECT component_id FROM catalog.v_tour_component WHERE source_id = 'src-a' AND day_index = 2")]
+    status, body = await _get(pool, "/browse/stops", {"ids": cid})
+    assert status == 200
+    (stop,) = body["stops"]
+    assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"]) == (4, 1, 4)

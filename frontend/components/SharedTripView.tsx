@@ -25,6 +25,11 @@ const ADDED_LABEL = { extra_night: "Extra night", free_day: "Free day", extend_e
 
 type Loaded = { key: string; stops: Map<string, StopDetail>; failed: boolean };
 
+// AA-1439: who confirms the plan (the agency's name on its own page; AA sells only through agencies).
+function confirmerOf(agencyName: string | null): string {
+  return agencyName ?? "your travel agency";
+}
+
 function readFragment(): SharedTrip {
   return typeof window === "undefined" ? { ids: [], added: [] } : decodeShare(window.location.hash);
 }
@@ -221,8 +226,8 @@ export default function SharedTripView({ planHref, agencyName }: { planHref: str
       <div className="mt-6">{body}</div>
 
       <p className="mt-6 text-small text-k-muted">
-        A draft plan built from real tours. Places and timings are confirmed by {agencyName ?? "your travel agency"} before
-        anything is booked.
+        A draft plan built from real tours. Places and timings are confirmed by {confirmerOf(agencyName)} before anything
+        is booked.
       </p>
     </main>
   );
