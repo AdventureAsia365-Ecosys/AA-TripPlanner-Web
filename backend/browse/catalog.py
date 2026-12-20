@@ -166,6 +166,45 @@ COUNTRY_PLACES_SQL = """
     WHERE p.tour_id = ANY($1::uuid[]) AND p.destination_id IS NOT NULL
 """
 
+# AA-1461 (C4.3 W52: COUNTRY_PLACES_SQL new calls 278 ms mean, p95 ~745 ms): the same rows, stored by CIS per tour
+# (gold_aa_internal.tour_place_read, kept in step after each publish and new tour graph) and served by
+# catalog.v_tour_place_browse_v1 (contract catalog.tour_place_browse.v1, CIS migration of AA-1461, SELECT to tripplanner
+# only): exactly the columns above, only rows with a destination, only live tours. A plain read of a keyed table (~1 ms),
+# so it needs neither the custom plan nor the JIT switch of fetch_place_read. Until the view is there (and readable)
+# PLACE_BROWSE_PROBE_SQL answers false and the page keeps COUNTRY_PLACES_SQL; a true answer is kept for the Lambda's life.
+PLACE_BROWSE_SQL = """
+    SELECT p.destination_id::text AS destination_id, p.destination_name, p.lat, p.lng,
+           p.tour_id::text AS tour_id, p.activity_types, p.located_by, p.precision, p.day_number
+    FROM catalog.v_tour_place_browse_v1 p
+    WHERE p.tour_id = ANY($1::uuid[])
+"""
+PLACE_BROWSE_PROBE_SQL = """
+    SELECT COALESCE(has_table_privilege(to_regclass('catalog.v_tour_place_browse_v1'), 'SELECT'), false) AS ok
+"""
+_has_place_browse = False
+
+
+async def has_place_browse(pool: Any) -> bool:
+    """Whether catalog.v_tour_place_browse_v1 exists and this role may read it; a true answer is kept."""
+    global _has_place_browse
+    if not _has_place_browse:
+        _has_place_browse = bool(await pool.fetchval(PLACE_BROWSE_PROBE_SQL))
+    return _has_place_browse
+
+
+def reset_place_browse_probe() -> None:
+    """Forget the probe answer (tests)."""
+    global _has_place_browse
+    _has_place_browse = False
+
+
+async def country_place_rows(pool: Any, tour_ids: list) -> list:
+    """The places of these tours for the country page: the stored read model when CIS serves it, else the view."""
+    if await has_place_browse(pool):
+        return await pool.fetch(PLACE_BROWSE_SQL, tour_ids)
+    return await fetch_place_read(pool, COUNTRY_PLACES_SQL, tour_ids)
+
+
 # `country` (AA-1345): the place's own country, so a fallback cover of a place across the border is captioned with it.
 DESTINATION_COVERS_SQL = """
     SELECT destination_id::text AS destination_id, cover_photo_path, photo_count, precision, shape_lo, country
@@ -684,7 +723,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     # S307 (AA-1209): kept per country while the listed tours are unchanged, at most place_cache.TTL_S
     place_rows = await place_cache.country_places(
         cslug, place_cache.marker(rows),
-        lambda: fetch_place_read(pool, COUNTRY_PLACES_SQL, [c["tour_id"] for c in cards]))
+        lambda: country_place_rows(pool, [c["tour_id"] for c in cards]))
     geo_rows = [r for r in place_rows if r["lat"] is not None and r["lng"] is not None]
     places = aggregate_places(geo_rows)
     ids = [p["destination_id"] for p in places]

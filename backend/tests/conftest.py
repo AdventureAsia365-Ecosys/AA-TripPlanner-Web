@@ -121,8 +121,10 @@ def _fresh_spend_bell():
 def _fresh_country_places_cache():
     """S307 (AA-1209): the destination page's place rows are kept per country in the process (module globals); every
     test starts with none, so a page built by one test never answers another test's fake pool."""
-    from backend.browse import place_cache
+    from backend.browse import catalog, place_cache
 
     place_cache.reset()
+    catalog.reset_place_browse_probe()   # AA-1461: the stored-places probe answer is a module global too
     yield
     place_cache.reset()
+    catalog.reset_place_browse_probe()
