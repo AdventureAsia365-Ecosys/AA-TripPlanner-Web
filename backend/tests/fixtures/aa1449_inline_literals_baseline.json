@@ -1,0 +1,7 @@
+{
+ "_doc": "AA-1449 inline-literal baseline (the AA-Booking settings-lint rule 8): inline durations, duration comparisons and policy-named numeric defaults on 20/12/2026 (finding -> count). Only shrinks.",
+ "findings": {
+  "jobs/queue.py:default max_attempts:1": 1,
+  "shared/tenant_sessions.py:timedelta:timedelta(days=32)": 1
+ }
+}

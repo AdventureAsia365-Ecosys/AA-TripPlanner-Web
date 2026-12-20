@@ -116,6 +116,9 @@ jobs:
   # (backend/tests/test_aa1096_settings_lint.py: mark it '# technical-constant: <reason>' or make it a registry
   # setting; the baseline only shrinks) and on a registry key without a reader (backend/tests/test_s279_settings.py).
   # The same two files also run inside "Backend (pytest)"; this job only gives the rule its own check name. Offline.
+  # AA-1449 (S317): the same check runs the inline-literal rule (inside the settings-lint file) and the migration
+  # lint (a CHECK bound on a day / hour / amount column in migrations/ needs '-- technical-bound: <why>'), each with
+  # a shrink-only baseline.
   settings-lint:
     name: Settings Lint
     runs-on: ubuntu-latest
@@ -144,7 +147,9 @@ jobs:
       - name: settings-lint (hard-coded thresholds, dead settings)
         env:
           PYTHONPATH: ${{ github.workspace }}
-        run: pytest tests/test_aa1096_settings_lint.py tests/test_s279_settings.py -v --tb=short
+        run: >-
+          pytest tests/test_aa1096_settings_lint.py tests/test_s279_settings.py
+          tests/test_aa1449_migration_bounds_lint.py -v --tb=short
 
 
   # AA-879: the security job, same shape as AA-Booking's "Security Audit" (the resource-ID check stays in
