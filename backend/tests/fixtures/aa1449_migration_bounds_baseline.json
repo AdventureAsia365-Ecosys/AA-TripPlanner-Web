@@ -1,0 +1,4 @@
+{
+ "_doc": "AA-1449 part c baseline: numeric bounds on day / hour / amount columns in CHECKs of migrations/ on 20/12/2026 (<file>:<column> <op> <number> -> count), unmarked. Only shrinks.",
+ "findings": {}
+}

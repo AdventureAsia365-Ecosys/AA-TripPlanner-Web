@@ -21,9 +21,15 @@ var alone). The TripPlanner copy of AA-CIS-App tests/unit/test_s279_settings_lin
    lane L5 pattern), or mark a true engineering constant.
 2. **The baseline only shrinks.** A baseline entry whose constant is gone (or is now a setting or marked) fails until
    it is removed from the file.
+3. **No policy value inline either** (AA-1449, S317: the AA-Booking settings-lint rule 8, copied). Over the same
+   modules, a number other than 0 in ``timedelta(...)`` (``timedelta(<unit>=1)`` is the calendar step), a number
+   compared with ``.days`` / ``.hours`` / ``.seconds`` / ``.minutes`` / ``.weeks`` / ``total_seconds()``, or a numeric
+   default of an argument named like policy (``max_attempts=5``) fails unless a line of the expression carries
+   ``# technical-constant: <reason>`` or it is in ``fixtures/aa1449_inline_literals_baseline.json`` (counts per
+   finding on 20/12/2026, a list that only shrinks).
 
 The other direction (every registry key has a reader, every reader key exists) is ``test_s279_settings.py``.
-No DB, no network. Rewrite the baseline only to remove entries: ``python -m backend.tests.test_aa1096_settings_lint``
+No DB, no network. Rewrite the baselines only to remove entries: ``python -m backend.tests.test_aa1096_settings_lint``
 from the repo root.
 """
 
@@ -34,6 +40,8 @@ import json
 import re
 import sys
 from pathlib import Path
+
+import pytest
 
 from backend.shared import settings
 
@@ -164,7 +172,160 @@ def test_the_lint_catches_a_new_cap(tmp_path: Path, monkeypatch) -> None:
     ]
 
 
+# --- inline literals (AA-1449: the AA-Booking settings-lint rule 8, copied) -------------------------------------------
+# A finding is a number other than 0 in ``timedelta(...)`` (``timedelta(<unit>=1)``, the calendar step "next day", is
+# not one), a number compared directly with ``.days`` / ``.hours`` / ``.seconds`` / ``.minutes`` / ``.weeks`` /
+# ``total_seconds()``, or a numeric default of an argument named like policy (``max_attempts=5``, ``hold_hours=48``;
+# ``limit`` alone is a page size). It fails unless a line of the expression carries ``# technical-constant: <why>``
+# or it is in ``INLINE_BASELINE`` (counts per finding on 20/12/2026, a list that only shrinks).
+
+INLINE_BASELINE = Path(__file__).resolve().parent / "fixtures" / "aa1449_inline_literals_baseline.json"
+DURATION_ATTRS = ("days", "hours", "seconds", "minutes", "weeks")
+PAGE_SIZE_ARGS = ("limit",)
+
+
+def _literal_number(node: ast.AST | None) -> float | None:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node = node.operand
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float) and node.value != 0:
+        return node.value
+    return None
+
+
+def _is_duration(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute) and node.attr in DURATION_ATTRS:
+        return True
+    return isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "total_seconds"
+
+
+def _call_name(node: ast.Call) -> str:
+    return getattr(node.func, "id", getattr(node.func, "attr", ""))
+
+
+def _inline_hits(tree: ast.AST) -> list[tuple[ast.AST, str]]:
+    hits: list[tuple[ast.AST, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _call_name(node) == "timedelta":
+            values = [_literal_number(a) for a in [*node.args, *(k.value for k in node.keywords)]]
+            if any(v is not None and v != 1 for v in values):
+                hits.append((node, "timedelta"))
+        elif isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            for a, b in zip(sides, sides[1:], strict=False):
+                if (_is_duration(a) and _literal_number(b) is not None) or (
+                    _is_duration(b) and _literal_number(a) is not None
+                ):
+                    hits.append((node, "compare"))
+                    break
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            args = node.args
+            positional = [*args.posonlyargs, *args.args]
+            pairs = list(zip(positional[len(positional) - len(args.defaults) :], args.defaults, strict=True))
+            pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True) if d is not None]
+            for arg, default in pairs:
+                if arg.arg in PAGE_SIZE_ARGS or _literal_number(default) is None:
+                    continue
+                if POLICY_NAME.search(arg.arg.upper()):
+                    hits.append((default, f"default {arg.arg}"))
+    return hits
+
+
+def inline_lint(rel: str, source: str) -> list[str]:
+    """Inline findings of one module as ``<rel>:<kind>:<expression>`` (no line number: the baseline survives edits)."""
+    lines = source.splitlines()
+    found = []
+    for node, kind in _inline_hits(ast.parse(source)):
+        span = lines[node.lineno - 1 : (node.end_lineno or node.lineno)]
+        if any(MARK in line for line in span):
+            continue
+        found.append(f"{rel}:{kind}:{ast.unparse(node)[:80]}")
+    return found
+
+
+def inline_findings(files: list[Path] | None = None) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for p in files if files is not None else _files():
+        for f in inline_lint((p.relative_to(BACKEND) if p.is_relative_to(BACKEND) else Path(p.name)).as_posix(), p.read_text(encoding="utf-8")):
+            counts[f] = counts.get(f, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _inline_baseline() -> dict[str, int]:
+    return json.loads(INLINE_BASELINE.read_text(encoding="utf-8"))["findings"]
+
+
+def test_no_new_inline_policy_literal() -> None:
+    base = _inline_baseline()
+    new = {k: n for k, n in inline_findings().items() if n > base.get(k, 0)}
+    assert not new, f"inline durations / limits with no setting (read a setting, or mark the line '{MARK} <why>'): {new}"
+
+
+def test_the_inline_baseline_only_shrinks() -> None:
+    current = inline_findings()
+    stale = {k: n for k, n in _inline_baseline().items() if current.get(k, 0) < n}
+    assert not stale, f"lower these in {INLINE_BASELINE.name} (python -m backend.tests.test_aa1096_settings_lint): {stale}"
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "from datetime import timedelta\nHOLD = timedelta(days=30)\n",
+        "import datetime as dt\ndef f(a, b):\n    return (b - a).days > 366\n",
+        "def f(d):\n    return d.total_seconds() >= 3600\n",
+        "def f(d):\n    return 7 < d.days\n",
+        "def hold(case, hold_hours=48):\n    return case\n",
+        "async def run(*, max_attempts=5):\n    return 1\n",
+    ],
+)
+def test_inline_lint_catches_a_planted_value(planted: str) -> None:
+    assert inline_lint("assembly/quotes.py", planted)
+
+
+@pytest.mark.parametrize(
+    "allowed",
+    [
+        "from datetime import timedelta\nNEXT = timedelta(days=1)\nZERO = timedelta(0)\n",
+        "def f(d):\n    return d.days < 0\n",
+        "def f(n, facts):\n    return 1 <= n < facts.days\n",
+        "def page(limit=50, name='x', flag=True):\n    return limit\n",
+        "from datetime import timedelta\nX = timedelta(days=31)  # technical-constant: one calendar month window\n",
+        "def f(d):\n    return (\n        d.days\n        > 31  # technical-constant: a calendar month\n    )\n",
+    ],
+)
+def test_inline_lint_allows_a_technical_value(allowed: str) -> None:
+    assert inline_lint("assembly/quotes.py", allowed) == []
+
+
+def test_a_planted_inline_value_turns_the_check_red(tmp_path: Path) -> None:
+    src = tmp_path / "zz_quotes.py"
+    src.write_text("from datetime import timedelta\nEXPIRY = timedelta(days=14)\n", encoding="utf-8")
+    found = {k.split(":", 1)[1]: n for k, n in inline_findings([src]).items()}
+    assert found == {"timedelta:timedelta(days=14)": 1}
+
+
+def _write_inline_baseline() -> None:
+    current = inline_findings()
+    if INLINE_BASELINE.exists():  # never adds a finding or raises a count: a new one is fixed or marked instead
+        old = _inline_baseline()
+        current = {k: min(n, old[k]) for k, n in current.items() if k in old}
+    INLINE_BASELINE.write_text(
+        json.dumps(
+            {
+                "_doc": "AA-1449 inline-literal baseline (the AA-Booking settings-lint rule 8): inline durations, "
+                "duration comparisons and policy-named numeric defaults on 20/12/2026 (finding -> count). "
+                "Only shrinks.",
+                "findings": current,
+            },
+            indent=1,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"wrote {INLINE_BASELINE.name} ({len(current)} entries)")
+
+
 if __name__ == "__main__":  # rewrite the baseline to the current findings (only to remove entries)
+    _write_inline_baseline()
     current = findings()
     BASELINE.write_text(
         json.dumps(
