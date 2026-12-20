@@ -186,6 +186,7 @@ class FakeCatalogPool:
         self.dest_photos = DEST_PHOTOS if dest_photos is None else dest_photos
         self.calls: list[tuple[str, tuple]] = []
         self.has_text_updated_at = True     # CIS 359 applied (False: catalog.v_tour without text_updated_at)
+        self.has_place_browse = False       # AA-1461: catalog.v_tour_place_browse_v1 not there (the S257 read runs)
         # AA-1029: booking.v_from_prices rows by source_id; None = the view cannot be read (bk-039 not applied).
         self.from_prices: dict[str, dict] | None = {}
 
@@ -229,7 +230,7 @@ class FakeCatalogPool:
                 c["cover_photo_path"] = c["cover_photo_path"] or t["cover_photo_path"]
                 c["updated_at"] = max(c["updated_at"], t["updated_at"])
             return sorted(out.values(), key=lambda c: (-c["tour_count"], c["country"]))
-        if q == _norm(cat.COUNTRY_PLACES_SQL):   # S257: geocoded or not (the page filters), with day_number
+        if q in (_norm(cat.COUNTRY_PLACES_SQL), _norm(cat.PLACE_BROWSE_SQL)):   # S257 / AA-1461: the same rows
             ids = set(args[0])
             return [p for p in PLACES if p["tour_id"] in ids and p["destination_id"]]
         if q == _norm(cat.DESTINATION_COVERS_SQL):
@@ -306,6 +307,8 @@ class FakeCatalogPool:
         self.calls.append((query, args))
         if _norm(query) == _norm(cat.TEXT_UPDATED_AT_SQL):
             return self.has_text_updated_at
+        if _norm(query) == _norm(cat.PLACE_BROWSE_PROBE_SQL):
+            return self.has_place_browse
         if _norm(query) == _norm(routes_mod.TOUR_TITLE_SQL):
             t = self._by_id(args[0])
             return t["title"] if t else None

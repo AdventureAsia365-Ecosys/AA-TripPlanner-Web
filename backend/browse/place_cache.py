@@ -1,6 +1,8 @@
 """S307 (C4.3 W50, C1.2a escalation; S300 capacity review decision D3) — the destination page's place rows, kept per
 country in the browse Lambda's process.
 
+AA-1461: the rows now come from CIS's stored read model (``catalog.v_tour_place_browse_v1``, ~1 ms) once CIS serves it
+(backend/browse/catalog.py ``country_place_rows``); this cache stays as the second layer. Before that:
 ``COUNTRY_PLACES_SQL`` (backend/browse/catalog.py) is the country page's one ``catalog.v_tour_place`` read: every
 place of every listed tour of the country (Nepal: 82 tours, ~1,100 rows, ~45,700 buffers, mean ~285 ms and p95 ~800 ms
 on Dev in W49 and W50). Its cost is inside the CIS view (four LATERAL lookups per place), so TripPlanner cannot make the
