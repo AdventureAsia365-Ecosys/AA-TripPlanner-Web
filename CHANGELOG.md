@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.25.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.24.0...v0.25.0) (2026-12-20)
+
+
+### Features
+
+* inline-literal and migration lints refuse a new hard-coded policy value ([#378](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/378)) ([23ba091](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/23ba09164fe6bf6bcb7b3b8962a753545c091fdb))
+* the planner counts a tour's published days and sends the trip to the agency ([#375](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/375)) ([27769fc](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/27769fc6e987b05f0e178247490ce763a27c703a))
+* TripPlanner country browse reads the places CIS stores per tour when the view is there ([#379](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/379)) ([de9e6f4](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/de9e6f41c4b02c2eccb94ac1930b2b43c1b05de0))
+
+
+### Bug Fixes
+
+* a shared trip link follows stops whose id a CIS rebuild moved ([#374](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/374)) ([a4abfaf](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/a4abfaf33d1492b79c0bf17cd4991dd5506f9954))
+* the post-deploy check reads its tour link from a file ([#373](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/373)) ([6fe1ade](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/6fe1adecc32eb3cb7179dc3196e52746804b97d3))
+* the tour page no longer shows the source's group size ([#370](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/370)) ([3330211](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/33302112054393d12fc2e50dce8bc26b98faabe0))
+
 ## [0.24.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.23.0...v0.24.0) (2026-12-11)
 
 
