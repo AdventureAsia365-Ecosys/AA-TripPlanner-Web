@@ -406,6 +406,35 @@ async def test_daily_tick_backs_up_the_pilot_tenants_once_a_marker_view_exists(e
     assert drill["status"] == "failed" and "another tenant" in drill["error"]
 
 
+async def test_daily_tick_backs_up_a_pilot_that_never_asked_for_an_erasure(env, monkeypatch, tmp_path):
+    """The erasure view has a row per request only: an ordinary pilot is marked in the TripPlanner tenant view (CIS 560,
+    AA-1186). Before that column is there the run says no_feed, as with no view at all."""
+    monkeypatch.setattr(tenant_store, "S3Store", lambda: tenant_store.DirStore(str(tmp_path)))
+    su = env["su"]
+    await su.execute("""
+        CREATE SCHEMA IF NOT EXISTS catalog;
+        CREATE TABLE catalog.tenant_standin (tenant_id uuid, slug text, is_pilot boolean);
+        CREATE VIEW catalog.v_tenant_tripplanner_v1 AS SELECT tenant_id, slug FROM catalog.tenant_standin;
+        GRANT USAGE ON SCHEMA catalog TO tripplanner;
+        GRANT SELECT ON catalog.v_tenant_tripplanner_v1 TO tripplanner;
+    """)
+    await su.execute("INSERT INTO catalog.tenant_standin VALUES ($1::uuid, 'target', true), ($2::uuid, 'other', false)",
+                     TARGET, OTHER)
+    out = await _serve(env, {"op": "tick"})
+    run = [j for j in out["jobs"] if j["kind"] == tenant_backup.KIND][0]
+    assert run["result"] == {"mode": "no_feed", "trigger": "schedule", "backups": []}
+
+    await su.execute("CREATE OR REPLACE VIEW catalog.v_tenant_tripplanner_v1 AS "
+                     "SELECT tenant_id, slug, is_pilot FROM catalog.tenant_standin")
+    await su.execute("UPDATE tripplanner.job SET idempotency_key = NULL WHERE kind = ANY($1::text[])",
+                     [tenant_backup.KIND, tenant_erase.KIND])
+    out = await _serve(env, {"op": "tick"})
+    run = [j for j in out["jobs"] if j["kind"] == tenant_backup.KIND][0]
+    assert run["status"] == "succeeded", run
+    assert run["result"]["sources"] == ["catalog.v_tenant_tripplanner_v1"]
+    assert [b["tenant_id"] for b in run["result"]["backups"]] == [TARGET]     # the pilot only, not OTHER
+
+
 async def test_a_new_round_after_a_failed_verification_dry_runs_applies_and_verifies_again(env, monkeypatch):
     """Round 1 applied ok, a row written after it fails the round-1 verification (census_not_zero); CIS opens round 2
     and approves its DRY RUN: the round-2 apply runs (an ok apply of round 1 does not skip it) and erases the row."""

@@ -12,9 +12,10 @@
        read it.
   None when neither answers: an erasure apply then refuses (``tenant_markers_unknown``, plan decision D8), a DRY RUN
   and a backup go on (they delete nothing).
-* :func:`pilot_tenants` lists the tenants CIS marks ``is_pilot`` in every readable source of the two above (columns
-  ``tenant_id`` + ``is_pilot``), for the daily pilot backup (D11). No readable source = ``None`` (the backup run then
-  records ``no_feed`` and does nothing).
+* :func:`pilot_tenants` lists the tenants CIS marks ``is_pilot`` in every readable source of the two above and in
+  ``catalog.v_tenant_tripplanner_v1`` (CIS 560; columns ``tenant_id`` + ``is_pilot``), for the daily pilot backup (D11).
+  The third one matters most: the erasure view has a row per erasure request only, so an ordinary pilot is not in it.
+  No readable source = ``None`` (the backup run then records ``no_feed`` and does nothing).
 """
 from __future__ import annotations
 
@@ -86,10 +87,10 @@ async def markers(conn: Any, tenant_id: str) -> Optional[Markers]:
 
 async def pilot_tenants(conn: Any) -> tuple[Optional[list[str]], list[str]]:
     """(the readable marker sources, or None when there is none; the canonical ids of the tenants marked is_pilot in
-    any of them, sorted). The relation names are the two constants above, never a value from a payload."""
+    any of them, sorted). The relation names are the three constants above, never a value from a payload."""
     sources: list[str] = []
     found: set[str] = set()
-    for relation in (FEED_VIEW, ACCOUNT_VIEW):
+    for relation in (FEED_VIEW, ACCOUNT_VIEW, SLUG_VIEW):
         cols = await columns(conn, relation)
         if "tenant_id" in cols and "is_pilot" in cols:
             sources.append(relation)
