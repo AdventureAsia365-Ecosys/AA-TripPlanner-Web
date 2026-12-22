@@ -338,6 +338,9 @@ SEARCH_MIN_SIMILARITY_VI = 0.30
 # links). The fallbacks when the settings cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
 PLANNER_DAYS_MIN = 2
 PLANNER_DAYS_MAX = 30
+# AA-1186: the planning chat, on. The fallback for Adventure Asia's own planner only: an agency's chat is off while the
+# setting cannot be read (backend/shared/plan_chat_switch.py).
+PLAN_CHAT_ENABLED = True
 # Sent by the BFF (web task) with the traveller's address and whether a traveller session is signed in. Trusted ONLY
 # when the request also carries the right x-tripplanner-key (only the BFF has it); otherwise ignored.
 CLIENT_IP_HEADER = "x-tp-client-ip"

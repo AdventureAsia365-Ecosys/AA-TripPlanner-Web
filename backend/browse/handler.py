@@ -55,7 +55,7 @@ from backend.browse import tenant_tours as tenant_tours_mod
 from backend.browse import warm as warm_mod
 from backend.browse.filters import BrowseFilters
 from backend.browse.tiles import TileError
-from backend.shared import observability, prewarm, ratelimit, settings, tenant, tenant_assertion
+from backend.shared import observability, plan_chat_switch, prewarm, ratelimit, settings, tenant, tenant_assertion
 
 _TILE_RE = re.compile(r"^/browse/tiles/([^/]+)$")
 _DEST_RE = re.compile(r"^/browse/destinations/([^/]+)$")
@@ -299,6 +299,8 @@ async def _tenant_site_answer(path: str, pool: Any) -> Optional[dict]:
         return _resp(503, {"error": "tenant lookup unavailable"}, _NO_STORE_HEADERS)
     if site is None:
         return _resp(404, {"error": "tenant not found"}, _NO_STORE_HEADERS)
+    # AA-1186: whether this agency's planner offers the chat (its setting, the pilot rule); no field = no chat tab.
+    site["plan_chat"] = await plan_chat_switch.enabled(pool, site["tenant_id"])
     # The BFF keeps its own short cache; a suspension must not sit in a shared cache.
     return _resp(200, {"tenant": site}, _NO_STORE_HEADERS)
 
@@ -320,11 +322,14 @@ async def _routes_answer(path: str, query: dict, pool: Any) -> dict:
     AA-1223: ``days`` must lie in the planner's range (settings), the same range the pages offer; GET
     /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages. AA-1264: and
     ``advisor_demo`` (tripplanner.handoff.advisor_demo, the switch the hand-off Lambda obeys), so the planner's end
-    action (Share on the AA demo, Send when the hand-off is live) follows the admin setting, not a build-time env."""
+    action (Share on the AA demo, Send when the hand-off is live) follows the admin setting, not a build-time env.
+    AA-1186: and ``plan_chat``, the chat switch of AA's own planner (an agency's is in its tenant answer)."""
     lo, hi = days_range()
     if _PLANNER_SETTINGS_RE.match(path):
         demo = bool(settings.get(settings.ADVISOR_HANDOFF_DEMO))
-        return _resp(200, {"days_min": lo, "days_max": hi, "advisor_demo": demo}, _SETTINGS_HEADERS)
+        chat = await plan_chat_switch.enabled(pool, config.DEFAULT_TENANT_ID)
+        return _resp(200, {"days_min": lo, "days_max": hi, "advisor_demo": demo, "plan_chat": chat},
+                     _SETTINGS_HEADERS)
     country, days_raw = _one(query, "country"), _one(query, "days")
     if not country or not days_raw.isdigit() or not lo <= int(days_raw) <= hi:
         return _resp(400, {"error": f"country and days ({lo}-{hi}) required"}, _NO_STORE_HEADERS)

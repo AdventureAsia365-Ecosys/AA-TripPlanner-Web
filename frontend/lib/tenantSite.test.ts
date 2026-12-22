@@ -14,6 +14,7 @@ import {
   createTenantResolver,
   isTenantSlug,
   type TenantFetch,
+  asTenant,
 } from "./tenantSite.ts";
 import {
   IDS_KEY,
@@ -34,6 +35,7 @@ const BODY = {
     branding_badge: false,
     theme: { accent: "#1a2b3c" },
     locale: "vi",
+    plan_chat: true,
   },
 };
 
@@ -64,6 +66,13 @@ test("a served tenant resolves and is cached for a minute", async () => {
   now += TENANT_TTL_MS + 1;
   await r.resolve("quillmere-voyages");
   assert.equal(calls.length, 2);
+});
+
+// AA-1186: the planning chat of an agency's planner shows only when the server says so.
+test("the planning chat is on only for a plan_chat of exactly true", () => {
+  const chat = (plan_chat: unknown) => asTenant({ tenant: { ...BODY.tenant, plan_chat } }, "quillmere-voyages")?.plan_chat;
+  assert.equal(chat(true), true);
+  for (const off of [false, undefined, null, "true", 1]) assert.equal(chat(off), false, String(off));
 });
 
 test("a miss is cached shortly, a failure not at all, a bad slug never asks", async () => {

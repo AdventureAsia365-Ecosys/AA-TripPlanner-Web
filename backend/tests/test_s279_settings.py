@@ -38,6 +38,7 @@ SEED = {
     "tripplanner.ai.narration_max_tokens": (1200, 400, 4000, False),
     "tripplanner.ai.plan_chat_max_steps": (3, 1, 5, False),
     "tripplanner.ai.plan_chat_max_tokens": (700, 200, 2000, False),
+    "tripplanner.ai.plan_chat_enabled": (True, None, None, True),    # AA-1186: the planning chat, per agency
     "tripplanner.handoff.advisor_demo": (True, None, None, False),
     "tripplanner.handoff.require_registration": (True, None, None, False),
     "tripplanner.spend.environment": ("dev", None, None, False),       # AA-1126 (CIS 447): dev | prod

@@ -3,8 +3,9 @@
 // AA-1041 slice 2 — the planning chat panel of the planner (desktop: a tab of the trip panel; phone: its own view).
 // It talks to POST /api/trip/chat (lib/api.ts sendChat): the server answers only from Adventure Asia's catalog and may
 // attach a proposal built from catalog stops; "Apply to my trip" runs the planner's own mutations (useTrip
-// applyChatProposal). A paused chat keeps a calm line; only a money cap closes the composer (AI off or a provider
-// outage leaves it open to try again); the rest of the planner is untouched. Kit only: k-* tokens, ui/Button, ui/Badge, ui/AiNotice, ui/States.
+// applyChatProposal). A paused chat keeps a calm line; a money cap or the chat switched off closes the composer (AI
+// paused or a provider outage leaves it open to try again); the rest of the planner is untouched. Kit only: k-* tokens,
+// ui/Button, ui/Badge, ui/AiNotice, ui/States.
 // The AI notice sits under each reply the model wrote (`showsAiLabel`), never in the header: a server sentence
 // (`ai_generated: false`) is not AI-written and gets no label.
 

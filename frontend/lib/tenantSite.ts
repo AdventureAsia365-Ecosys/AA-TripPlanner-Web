@@ -31,6 +31,8 @@ export interface TenantSite {
   branding_badge: boolean;
   theme: Record<string, string>;
   locale: string;
+  // AA-1186: the planning chat is on for this agency (its setting, off for a pilot by default); anything but true = off.
+  plan_chat: boolean;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -48,6 +50,7 @@ export function asTenant(body: unknown, slug: string): TenantSite | null {
     branding_badge: t.branding_badge === true,
     theme: t.theme && typeof t.theme === "object" ? (t.theme as Record<string, string>) : {},
     locale: t.locale === "vi" ? "vi" : "en",
+    plan_chat: t.plan_chat === true,
   };
 }
 

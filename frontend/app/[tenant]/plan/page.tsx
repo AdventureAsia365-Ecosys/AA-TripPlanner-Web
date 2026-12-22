@@ -34,13 +34,15 @@ export default async function TenantPlanPage({ params, searchParams }: Props) {
   const site = await resolveTenant(tenant);
   if (!site) notFound();
   const brand = agencyBrandCss(site);
-  // AA-1223: the planner settings' range; AA-1264: and the hand-off switch (the planner's end action).
+  // AA-1223: the planner settings' range; AA-1264: and the hand-off switch (the planner's end action). AA-1186: the
+  // planning chat follows the agency's own answer (site.plan_chat), never the plain planner's.
   const [sp, { dayRange, advisorDemo }] = await Promise.all([searchParams, getPlannerSettings()]);
   return (
     <>
       {brand && <style data-testid="tenant-brand">{brand}</style>}
       <PlannerApp
         intent={{ ...parseIntent(sp, dayRange), advisorDemo }}
+        planChat={site.plan_chat}
         tenantSlug={site.slug}
         agency={{ name: site.name, brandingBadge: site.branding_badge }}
         lang={plannerLang(site.locale)}

@@ -107,7 +107,79 @@ function SideTabs({ tab, setTab }: { tab: SideTab; setTab: (t: SideTab) => void 
   );
 }
 
-function Layout({ intent, agency }: { intent: PlanIntent; agency: HeaderAgency | null }) {
+// The desktop side panel. AA-1186: with the planning chat off for this planner it is the trip alone, with no tab list.
+function SidePanel({ planChat, tab, setTab, chatOpened }: {
+  planChat: boolean;
+  tab: SideTab;
+  setTab: (t: SideTab) => void;
+  chatOpened: boolean;
+}) {
+  if (!planChat) {
+    return (
+      <div id="side-panel-trip" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <TripPanel />
+      </div>
+    );
+  }
+  return (
+    <>
+      <SideTabs tab={tab} setTab={setTab} />
+      <div id="side-panel-trip" role="tabpanel" aria-labelledby="side-tab-trip" hidden={tab !== "trip"}
+        style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <TripPanel />
+      </div>
+      <div id="side-panel-chat" role="tabpanel" aria-labelledby="side-tab-chat" hidden={tab !== "chat"}
+        style={{ flex: 1, minHeight: 0 }}>
+        {chatOpened && <PlanChat />}
+      </div>
+    </>
+  );
+}
+
+// AA-1041 slice 2: the planning chat, its own view on a phone (mounted, so the conversation stays).
+function MobileChatView({ shown, chatOpened }: { shown: boolean; chatOpened: boolean }) {
+  const t = usePlannerT(PLANNER);
+  return (
+    <section
+      aria-label={t("planWithChat")}
+      style={{
+        position: "absolute",
+        inset: 0,
+        visibility: shown ? "visible" : "hidden",
+      }}
+    >
+      {chatOpened && <PlanChat />}
+    </section>
+  );
+}
+
+// The phone's third bottom button.
+function MobileChatTab({ mobileView, onOpen }: { mobileView: MobileView | "chat"; onOpen: () => void }) {
+  const t = usePlannerT(PLANNER);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-pressed={mobileView === "chat"}
+      data-testid="mobile-chat-tab"
+      className={`aa-focus flex-1 py-3 text-sm font-semibold transition ${
+        mobileView === "chat"
+          ? "bg-k-accent-tint text-k-accent-deep"
+          : "text-k-muted"
+      }`}
+    >
+      <Icon name="chat" className="mr-1 inline h-4 w-4 align-[-3px]" />
+      {t("chat")}
+    </button>
+  );
+}
+
+function Layout({ intent, agency, planChat }: {
+  intent: PlanIntent;
+  agency: HeaderAgency | null;
+  /** AA-1186: whether this planner offers the planning chat, as the server says (no tab, view or button without it). */
+  planChat: boolean;
+}) {
   const { itinerary } = useTrip();
   const t = usePlannerT(PLANNER);
   const [isMobile, setIsMobile] = useState(false);
@@ -167,15 +239,7 @@ function Layout({ intent, agency }: { intent: PlanIntent; agency: HeaderAgency |
             className="border-l border-k-line bg-k-bg"
             style={{ height: "100%", width: "25rem", flexShrink: 0, display: "flex", flexDirection: "column" }}
           >
-            <SideTabs tab={sideTab} setTab={showSideTab} />
-            <div id="side-panel-trip" role="tabpanel" aria-labelledby="side-tab-trip" hidden={sideTab !== "trip"}
-              style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
-              <TripPanel />
-            </div>
-            <div id="side-panel-chat" role="tabpanel" aria-labelledby="side-tab-chat" hidden={sideTab !== "chat"}
-              style={{ flex: 1, minHeight: 0 }}>
-              {chatOpened && <PlanChat />}
-            </div>
+            <SidePanel planChat={planChat} tab={sideTab} setTab={showSideTab} chatOpened={chatOpened} />
           </aside>
         </main>
       </div>
@@ -212,17 +276,7 @@ function Layout({ intent, agency }: { intent: PlanIntent; agency: HeaderAgency |
           {/* AA-1041: "Show on map" on a phone switches to the map, where the stop is highlighted. */}
           <TripPanel onShowOnMap={() => setMobileView("map")} />
         </aside>
-        {/* AA-1041 slice 2: the planning chat, its own view on a phone (mounted, so the conversation stays). */}
-        <section
-          aria-label={t("planWithChat")}
-          style={{
-            position: "absolute",
-            inset: 0,
-            visibility: mobileView === "chat" ? "visible" : "hidden",
-          }}
-        >
-          {chatOpened && <PlanChat />}
-        </section>
+        {planChat && <MobileChatView shown={mobileView === "chat"} chatOpened={chatOpened} />}
       </main>
 
       {/* Bottom toggle. AA-1264 (S300 audit T6): each button says which view is showing (aria-pressed). */}
@@ -260,20 +314,7 @@ function Layout({ intent, agency }: { intent: PlanIntent; agency: HeaderAgency |
             </span>
           )}
         </button>
-        <button
-          type="button"
-          onClick={() => showMobileView("chat")}
-          aria-pressed={mobileView === "chat"}
-          data-testid="mobile-chat-tab"
-          className={`aa-focus flex-1 py-3 text-sm font-semibold transition ${
-            mobileView === "chat"
-              ? "bg-k-accent-tint text-k-accent-deep"
-              : "text-k-muted"
-          }`}
-        >
-          <Icon name="chat" className="mr-1 inline h-4 w-4 align-[-3px]" />
-          {t("chat")}
-        </button>
+        {planChat && <MobileChatTab mobileView={mobileView} onOpen={() => showMobileView("chat")} />}
       </nav>
     </div>
   );
@@ -290,11 +331,14 @@ function plannerBrand(tenantSlug: string | null, agencyName: string | null) {
 
 export default function PlannerApp({
   intent,
+  planChat,
   tenantSlug = null,
   agency = null,
   lang = "en",
 }: {
   intent: PlanIntent;
+  /** AA-1186: the planning chat is on for this planner (GET /browse/tenant/{slug} or /browse/planner-settings). */
+  planChat: boolean;
   tenantSlug?: string | null;
   agency?: PlannerAgency | null;
   /** AA-1160: the agency's locale on /{slug}/plan; English on the bare /plan. */
@@ -327,7 +371,7 @@ export default function PlannerApp({
     <PlannerLangProvider lang={lang}>
       <BrandProvider agency={brandSlug ? agencyName : null} agencySlug={brandSlug} lang={lang}>
         <TripProvider initialIntent={intent}>
-          <Layout intent={intent} agency={headerAgency} />
+          <Layout intent={intent} agency={headerAgency} planChat={planChat} />
           <GuestResetNotice />
         </TripProvider>
       </BrandProvider>

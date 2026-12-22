@@ -9,6 +9,12 @@
 // when the page language is Vietnamese (`<html lang="vi">`), as lib/aiNotices.ts.
 import { noticeLang, type AiNoticeLang } from "./aiNotices.ts";
 
+/** AA-1186: the chat switch of Adventure Asia's own planner in a /browse/planner-settings answer (`plan_chat`): off only
+ * when the server says so. An agency's planner reads its own answer instead (lib/tenantSite.ts: on only when it says so). */
+export function plainPlanChat(body: unknown): boolean {
+  return (body as { plan_chat?: unknown } | null | undefined)?.plan_chat !== false;
+}
+
 export const MAX_MESSAGE_CHARS = 500; // backend/assembly/plan_chat.py MAX_MESSAGE_CHARS
 export const HISTORY_TURNS = 6; // plan_chat.MAX_HISTORY_TURNS
 export const HISTORY_CHARS = 600; // plan_chat.MAX_HISTORY_CHARS
@@ -40,7 +46,8 @@ export interface ChatMessage {
   apply?: ApplyState;
 }
 
-export type PauseReason = "budget" | "unavailable";
+/** Why the server does not answer: a money cap, the chat switched off for this planner (AA-1186), or anything else. */
+export type PauseReason = "budget" | "off" | "unavailable";
 
 export type ChatAnswer =
   | { kind: "reply"; reply: string; proposal: ChatProposal | null; aiGenerated: boolean; outcome: string }
@@ -66,12 +73,17 @@ function isProposal(p: unknown): p is ChatProposal {
     && Array.isArray(q.remove_component_ids) && Array.isArray(q.stops) && Array.isArray(q.removed);
 }
 
+/** The server's pause reason; one this page does not know reads as a passing "unavailable". */
+function pauseReason(reason: string | undefined): PauseReason {
+  return reason === "budget" || reason === "off" ? reason : "unavailable";
+}
+
 /** What the panel shows for one BFF answer. `challenged`: the web ACL answered its Challenge (HTTP 202). */
 export function readChatAnswer(status: number, challenged: boolean, body: ChatBody | null): ChatAnswer {
   if (challenged || (status === 403 && body?.error === "bot_check_failed")) return { kind: "botCheck" };
   if (status === 429) return { kind: "limited", retryAfterS: Number(body?.retry_after_s) || 0 };
   if (status !== 200 || !body) return { kind: "error" };
-  if (body.status === "paused") return { kind: "paused", reason: body.reason === "budget" ? "budget" : "unavailable" };
+  if (body.status === "paused") return { kind: "paused", reason: pauseReason(body.reason) };
   if (body.status !== "ok" || typeof body.reply !== "string" || !body.reply.trim()) return { kind: "error" };
   return {
     kind: "reply",
@@ -128,6 +140,7 @@ export interface ChatCopy {
   applied: string;
   applyFailed: string;
   pausedBudget: string;
+  pausedOff: string;
   pausedUnavailable: string;
   limited: string;
   botCheck: string;
@@ -161,6 +174,9 @@ export const CHAT_COPY: Record<AiNoticeLang, ChatCopy> = {
     pausedBudget:
       "The planning chat is paused: this month's chat limit is reached. You can still build your trip on the map " +
       "and with the route finder.",
+    pausedOff:
+      "The planning chat is no longer offered on this planner. You can still build your trip on the map and with the " +
+      "route finder.",
     pausedUnavailable:
       "The planning chat is not available right now. You can still build your trip on the map and with the route " +
       "finder; please try the chat again later.",
@@ -192,6 +208,9 @@ export const CHAT_COPY: Record<AiNoticeLang, ChatCopy> = {
     pausedBudget:
       "Trò chuyện lên kế hoạch đang tạm dừng vì đã đạt giới hạn của tháng này. Bạn vẫn có thể tạo chuyến đi trên " +
       "bản đồ và bằng công cụ tìm lộ trình.",
+    pausedOff:
+      "Trang lập kế hoạch này không còn mục trò chuyện. Bạn vẫn có thể tạo chuyến đi trên bản đồ và bằng công cụ tìm " +
+      "lộ trình.",
     pausedUnavailable:
       "Trò chuyện lên kế hoạch tạm thời chưa dùng được. Bạn vẫn có thể tạo chuyến đi trên bản đồ và bằng công cụ " +
       "tìm lộ trình; vui lòng thử lại sau.",
@@ -213,16 +232,19 @@ export function chatCopy(lang?: string | null): ChatCopy {
   return CHAT_COPY[noticeLang(tag)];
 }
 
-/** True when the answer closes the composer for the rest of the visit: only a money cap (it holds until the cap
- * resets). "unavailable" (AI off, a provider outage, a turn that ran out of time) and errors keep it open, so the
- * traveller can try again without reloading and losing the conversation. */
+/** True when the answer closes the composer for the rest of the visit: a money cap (it holds until the cap resets) or
+ * the chat switched off for this planner (every later message would be refused too). "unavailable" (AI off, a provider
+ * outage, a turn that ran out of time) and errors keep it open, so the traveller can try again without reloading and
+ * losing the conversation. */
 export function locksComposer(answer: ChatAnswer): boolean {
-  return answer.kind === "paused" && answer.reason === "budget";
+  return answer.kind === "paused" && answer.reason !== "unavailable";
 }
 
 /** The line a non-reply answer leaves in the conversation. */
 export function noticeFor(answer: Exclude<ChatAnswer, { kind: "reply" }>, copy: ChatCopy): string {
-  if (answer.kind === "paused") return answer.reason === "budget" ? copy.pausedBudget : copy.pausedUnavailable;
+  if (answer.kind === "paused") {
+    return { budget: copy.pausedBudget, off: copy.pausedOff, unavailable: copy.pausedUnavailable }[answer.reason];
+  }
   if (answer.kind === "limited") return copy.limited;
   if (answer.kind === "botCheck") return copy.botCheck;
   return copy.error;
