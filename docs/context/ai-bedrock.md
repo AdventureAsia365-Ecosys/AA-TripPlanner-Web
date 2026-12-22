@@ -144,8 +144,8 @@
   Platform › Settings, a platform value and one per agency). An agency's own value wins; without one a pilot agency
   (`catalog.v_tenant_tripplanner_v1.is_pilot`) has no chat and any other follows the platform value (default on); the
   setting or the marker unreadable = off for an agency, while AA's own planner keeps the code default. Off: first step
-  of `_chat_gate`, 200 `{status: "paused", reason: "off"}` before the money gates, no model call, no ledger row; the
-  page has no tab, view or button (`plan_chat` of `GET /browse/tenant/{slug}`, or of `GET /browse/planner-settings` on
+  of `_chat_gate`, 200 `{status: "paused", reason: "off"}` before the money gates, no model call, no ledger row (a
+  page already open shows its own line and closes the composer); the page has no tab, view or button (`plan_chat` of `GET /browse/tenant/{slug}`, or of `GET /browse/planner-settings` on
   the plain planner). Log line `plan_chat_switch_unreadable` (`setting` / `pilot_marker`).
   **Fail-closed personal-data screen (AA-1186, `backend/assembly/chat_pii.py`)**: before any SQL, gate or model call
   (`plan_chat.request_check`), the message is screened. Personal data with a clean shape is replaced by a placeholder

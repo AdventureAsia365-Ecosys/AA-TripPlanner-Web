@@ -54,7 +54,18 @@ test("pauses, limits, the bot check and errors are told apart", () => {
   assert.deepEqual(readChatAnswer(200, false, null), { kind: "error" });
 });
 
-test("only a money cap closes the composer; an unavailable pause or an error leaves it open", () => {
+test("AA-1186: a chat switched off while the page is open closes the composer and does not ask to try again", () => {
+  const off = readChatAnswer(200, false, { status: "paused", reason: "off" });
+  assert.deepEqual(off, { kind: "paused", reason: "off" });
+  assert.equal(locksComposer(off), true);
+  for (const copy of [CHAT_COPY.en, CHAT_COPY.vi]) {
+    assert.equal(noticeFor({ kind: "paused", reason: "off" }, copy), copy.pausedOff);
+    assert.equal(noticeFor({ kind: "paused", reason: "unavailable" }, copy), copy.pausedUnavailable);
+    assert.doesNotMatch(copy.pausedOff, /again|later|thử lại/i);
+  }
+});
+
+test("only a money cap or the switch closes the composer; an unavailable pause or an error leaves it open", () => {
   assert.equal(locksComposer(readChatAnswer(200, false, { status: "paused", reason: "budget" })), true);
   assert.equal(locksComposer(readChatAnswer(200, false, { status: "paused", reason: "unavailable" })), false);
   assert.equal(locksComposer(readChatAnswer(200, false, { status: "paused" })), false);

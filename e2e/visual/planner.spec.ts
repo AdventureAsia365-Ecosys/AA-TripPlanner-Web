@@ -522,6 +522,21 @@ test("planning chat: at the monthly cap the chat pauses with a plain message", a
   await info.attach(`chat-paused-${info.project.name}`, { body: await page.screenshot(), contentType: "image/png" });
 });
 
+test("planning chat: switched off while the page is open, the chat says so and closes", async ({ page }, info) => {
+  await mockApis(page);
+  await page.route("**/api/trip/chat", (route: Route) =>
+    route.fulfill({ json: { trip_id: IDS.tripId, status: "paused", reason: "off" } }));
+  const mobile = isMobile(info.project.name);
+  await openPlanner(page, mobile);
+  await openChat(page, mobile);
+  const chat = page.getByTestId("plan-chat").last();
+  await chat.getByTestId("chat-input").fill("Plan five days");
+  await chat.getByTestId("chat-send").click();
+  await expect(chat.getByRole("status").filter({ hasText: "no longer offered on this planner" })).toBeVisible();
+  await expect(chat.getByTestId("chat-input")).toBeDisabled();
+  await expect(chat.getByTestId("chat-send")).toBeDisabled();
+});
+
 test("planning chat: a passing outage says so and keeps the composer open", async ({ page }, info) => {
   await mockApis(page);
   await page.route("**/api/trip/chat", (route: Route) =>
