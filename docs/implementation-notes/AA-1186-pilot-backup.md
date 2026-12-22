@@ -8,7 +8,8 @@ S319, 22/12/2026. Found while the planning chat switch of AA-1186 looked for the
   `catalog.v_tenant_erasure_v1`, which has a row per erasure request only, and from `catalog.v_tenant_account_v1`, which
   this role may not read: a pilot that never asked for an erasure was never backed up, and the run still ended green.
 - **`markers` stays as it is.** It decides whether an erasure may run and needs `is_synthetic` too, which the new source
-  does not have; it only ever runs for a tenant with an erasure request.
+  does not have. For a pilot without an erasure request it still answers "unknown": an operator's DRY RUN then runs
+  instead of saying `pilot_refused`, and an apply is refused, so nothing is deleted.
 
 ## Changed
 

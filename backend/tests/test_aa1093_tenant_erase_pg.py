@@ -424,6 +424,14 @@ async def test_daily_tick_backs_up_a_pilot_that_never_asked_for_an_erasure(env, 
     run = [j for j in out["jobs"] if j["kind"] == tenant_backup.KIND][0]
     assert run["result"] == {"mode": "no_feed", "trigger": "schedule", "backups": []}
 
+    # the erasure view is there but has no row of the pilot (Dev before CIS 560): a green run that backs up nobody
+    await su.execute(FEED_STANDIN)
+    await su.execute("UPDATE tripplanner.job SET idempotency_key = NULL WHERE kind = ANY($1::text[])",
+                     [tenant_backup.KIND, tenant_erase.KIND])
+    out = await _serve(env, {"op": "tick"})
+    run = [j for j in out["jobs"] if j["kind"] == tenant_backup.KIND][0]
+    assert (run["result"]["mode"], run["result"]["backups"]) == ("scheduled", [])
+
     await su.execute("CREATE OR REPLACE VIEW catalog.v_tenant_tripplanner_v1 AS "
                      "SELECT tenant_id, slug, is_pilot FROM catalog.tenant_standin")
     await su.execute("UPDATE tripplanner.job SET idempotency_key = NULL WHERE kind = ANY($1::text[])",
@@ -431,7 +439,7 @@ async def test_daily_tick_backs_up_a_pilot_that_never_asked_for_an_erasure(env, 
     out = await _serve(env, {"op": "tick"})
     run = [j for j in out["jobs"] if j["kind"] == tenant_backup.KIND][0]
     assert run["status"] == "succeeded", run
-    assert run["result"]["sources"] == ["catalog.v_tenant_tripplanner_v1"]
+    assert run["result"]["sources"] == ["catalog.v_tenant_erasure_v1", "catalog.v_tenant_tripplanner_v1"]
     assert [b["tenant_id"] for b in run["result"]["backups"]] == [TARGET]     # the pilot only, not OTHER
 
 
