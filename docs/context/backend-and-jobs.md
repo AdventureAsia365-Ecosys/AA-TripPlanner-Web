@@ -141,7 +141,7 @@
   (op `restore_drill`, `backend/jobs/tenant_restore_drill.py`) verifies the files, loads them into `pg_temp` in a
   transaction that is always rolled back, and compares manifest / restored / live counts and digests. Daily (D11): the
   tick queues `tp_tenant_backup` `{"trigger": "schedule"}`, which backs up every tenant CIS marks `is_pilot` in a
-  readable marker view (`catalog.v_tenant_erasure_v1`, `catalog.v_tenant_account_v1`, feature-detected by column; one
+  readable marker view (`catalog.v_tenant_erasure_v1`, `catalog.v_tenant_account_v1`, `catalog.v_tenant_tripplanner_v1` since CIS 560, feature-detected by column; one
   prefix per tenant under the job id, the result lists them in `backups`); with no readable marker view it records
   `no_feed` and does nothing. Otherwise both kinds run by `enqueue` (`docs/jobs-runbook.md`). Retention of these
   exports: the gold bucket's existing `exports-expire` rule (AA-CIS-Infra `modules/s3`: 7 days, noncurrent copy 1 day

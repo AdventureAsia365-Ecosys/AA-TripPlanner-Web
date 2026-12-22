@@ -10,8 +10,8 @@ Payload: ``{"tenant_id": "<uuid>"}`` or ``{"tenant_slug": "<slug>"}`` (resolved 
 keys again.
 
 ``{"trigger": "schedule"}`` (the daily tick, D11): back up every tenant CIS marks ``is_pilot``
-(:func:`backend.jobs.tenant_target.pilot_tenants`, feature-detected on ``catalog.v_tenant_erasure_v1`` and
-``catalog.v_tenant_account_v1``). No readable marker source: the run records ``no_feed`` and does nothing (it does not
+(:func:`backend.jobs.tenant_target.pilot_tenants`, feature-detected on ``catalog.v_tenant_erasure_v1``,
+``catalog.v_tenant_account_v1`` and ``catalog.v_tenant_tripplanner_v1``). No readable marker source: the run records ``no_feed`` and does nothing (it does not
 even need the bucket). Each pilot gets its own prefix under the same backup id (the job id); the result lists one entry
 per tenant (``backups``), which the restore drill reads like a single backup's result. The exports keep the bucket's
 7-day ``exports-expire`` rule (AA-CIS-Infra modules/s3), so about a week of daily pilot backups exists at any time.
