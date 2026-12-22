@@ -582,11 +582,9 @@ async def _chat_gate(conn) -> Optional[str]:
     """None when a chat model call may run now, else why not: the chat's switch (AA-1186), its monthly caps (app, then
     tenant), then the daily app caps and the tenant's AI budget (`budget_status`). Fails closed."""
     tid = tenant.current_id()
-    if not await plan_chat_switch.enabled(conn, tid):
-        return plan_chat_switch.REASON_OFF
-    reason = await monthly_spend.check(conn, plan_chat.STAGE, tid,
-                                       app_cap_usd=settings.get(settings.PLAN_CHAT_MONTHLY_CAP_USD),
-                                       tenant_cap_usd=settings.get(settings.PLAN_CHAT_TENANT_MONTHLY_CAP_USD, tid))
+    reason = await plan_chat_switch.refusal(conn, tid) or await monthly_spend.check(
+        conn, plan_chat.STAGE, tid, app_cap_usd=settings.get(settings.PLAN_CHAT_MONTHLY_CAP_USD),
+        tenant_cap_usd=settings.get(settings.PLAN_CHAT_TENANT_MONTHLY_CAP_USD, tid))
     if reason is not None:
         return reason
     budget = await llm_gateway.budget_status(conn, plan_chat.STAGE)

@@ -50,3 +50,8 @@ async def enabled(db: Any, tenant_id: Optional[str]) -> bool:
     if row is None or row["is_pilot"] is None:
         return _unreadable("pilot_marker", None)
     return not row["is_pilot"]
+
+
+async def refusal(db: Any, tenant_id: Optional[str]) -> Optional[str]:
+    """None while the chat is on, else ``REASON_OFF`` (the first money gate of a chat turn, handler ``_chat_gate``)."""
+    return None if await enabled(db, tenant_id) else REASON_OFF
