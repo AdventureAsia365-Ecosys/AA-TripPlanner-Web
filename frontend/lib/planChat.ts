@@ -73,14 +73,17 @@ function isProposal(p: unknown): p is ChatProposal {
     && Array.isArray(q.remove_component_ids) && Array.isArray(q.stops) && Array.isArray(q.removed);
 }
 
+/** The server's pause reason; one this page does not know reads as a passing "unavailable". */
+function pauseReason(reason: string | undefined): PauseReason {
+  return reason === "budget" || reason === "off" ? reason : "unavailable";
+}
+
 /** What the panel shows for one BFF answer. `challenged`: the web ACL answered its Challenge (HTTP 202). */
 export function readChatAnswer(status: number, challenged: boolean, body: ChatBody | null): ChatAnswer {
   if (challenged || (status === 403 && body?.error === "bot_check_failed")) return { kind: "botCheck" };
   if (status === 429) return { kind: "limited", retryAfterS: Number(body?.retry_after_s) || 0 };
   if (status !== 200 || !body) return { kind: "error" };
-  if (body.status === "paused") {
-    return { kind: "paused", reason: body.reason === "budget" || body.reason === "off" ? body.reason : "unavailable" };
-  }
+  if (body.status === "paused") return { kind: "paused", reason: pauseReason(body.reason) };
   if (body.status !== "ok" || typeof body.reply !== "string" || !body.reply.trim()) return { kind: "error" };
   return {
     kind: "reply",
@@ -230,8 +233,9 @@ export function chatCopy(lang?: string | null): ChatCopy {
 }
 
 /** True when the answer closes the composer for the rest of the visit: a money cap (it holds until the cap resets) or
- * the chat switched off for this planner (every later message would be refused too). "unavailable" (AI off, a provider outage, a turn that ran out of time) and errors keep it open, so the
- * traveller can try again without reloading and losing the conversation. */
+ * the chat switched off for this planner (every later message would be refused too). "unavailable" (AI off, a provider
+ * outage, a turn that ran out of time) and errors keep it open, so the traveller can try again without reloading and
+ * losing the conversation. */
 export function locksComposer(answer: ChatAnswer): boolean {
   return answer.kind === "paused" && answer.reason !== "unavailable";
 }
