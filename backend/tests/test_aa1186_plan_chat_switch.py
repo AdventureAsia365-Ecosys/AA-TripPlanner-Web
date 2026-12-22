@@ -138,7 +138,8 @@ async def test_with_the_chat_off_nothing_past_the_switch_runs(monkeypatch):
 
     monkeypatch.setattr(handler, "_guard", owned)
     monkeypatch.setattr(plan_chat_switch, "enabled", off)
-    monkeypatch.setattr(handler, "_chat_gate", boom)
+    monkeypatch.setattr(handler.monthly_spend, "check", boom)
+    monkeypatch.setattr(gw, "budget_status", boom)
     monkeypatch.setattr(gw, "load_route", boom)
     monkeypatch.setattr(gw, "record", boom)
     monkeypatch.setattr(gw, "generate_text", boom)
@@ -157,12 +158,12 @@ async def test_with_the_chat_on_the_turn_goes_on_to_the_money_gates(monkeypatch)
     async def on(db, tenant_id):
         return True
 
-    async def capped(conn):
+    async def capped(*a, **k):
         return gw.REASON_CAP
 
     monkeypatch.setattr(handler, "_guard", owned)
     monkeypatch.setattr(plan_chat_switch, "enabled", on)
-    monkeypatch.setattr(handler, "_chat_gate", capped)
+    monkeypatch.setattr(handler.monthly_spend, "check", capped)
     assert json.loads((await _chat())["body"])["reason"] == "budget"
 
 

@@ -22,9 +22,11 @@ import { fileURLToPath } from "node:url";
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), "..");
 const BRAND_RE = /adventure[\s\u00a0]+asia|adventure\.asia|\bAA AI\b/i;
 const AGENCY = { slug: "quillmere-voyages", name: "Quillmere Voyages", host: "trip.quillmere.example" };
+// AA-1186: a second invented agency whose planning chat is off (the server's plan_chat); the first has it on.
+const QUIET = { slug: "marrowfield-journeys", name: "Marrowfield Journeys" };
 const LEAKY_DETAIL = "Traceback: KeyError at /var/task/backend/browse/shapes.py:12";
 
-const tenant = (slug, name, kind) => ({
+const tenant = (slug, name, kind, planChat = true) => ({
   tenant: {
     tenant_id: "0b6c3f1e-7d2a-4c59-9e1b-5a8f2d4c6e01",
     slug,
@@ -34,6 +36,7 @@ const tenant = (slug, name, kind) => ({
     branding_badge: false,
     theme: {},
     locale: "en",
+    plan_chat: planChat,
   },
 });
 
@@ -45,6 +48,7 @@ function fakeBrowse() {
     if (path === `/browse/tenant/${AGENCY.slug}` || path === `/browse/tenant-host/${AGENCY.host}`) {
       body = tenant(AGENCY.slug, AGENCY.name, "agency");
     }
+    if (path === `/browse/tenant/${QUIET.slug}`) body = tenant(QUIET.slug, QUIET.name, "agency", false);
     if (path === "/browse/shapes") {
       // AA-1111: an upstream crash whose body names internals; the BFF must not pass it on.
       res.writeHead(500, { "content-type": "application/json" });
@@ -179,6 +183,25 @@ async function checkAaPages(port, failures) {
   }
 }
 
+// AA-1186: [label, path, Host header or null, chat shown]. The server renders the desktop planner: its side panel has
+// the chat tab only when the agency's plan_chat is true; the trip panel is there either way.
+const CHAT_PAGES = [
+  ["chat on", `/${AGENCY.slug}/plan`, null, true],
+  ["chat on, own domain", "/plan", AGENCY.host, true],
+  ["chat off", `/${QUIET.slug}/plan`, null, false],
+  ["AA planner, no answer", "/plan", null, true],
+];
+
+async function checkPlanChat(port, failures) {
+  for (const [label, path, host, shown] of CHAT_PAGES) {
+    const r = await get(port, path, host);
+    const tab = /id="side-(?:tab|panel)-chat"/.test(r.html);
+    const ok = r.status === 200 && r.html.includes('id="side-panel-trip"') && tab === shown;
+    if (!ok) failures.push(`${label} (${host ?? ""}${path}): status ${r.status}, planning chat ${tab ? "shown" : "absent"}`);
+    console.log(`${ok ? "ok  " : "FAIL"} planning chat, ${label} (${host ?? ""}${path}): ${tab ? "shown" : "absent"}`);
+  }
+}
+
 // AA-1111: [label, path, Host header or null]. ZAP flagged the 307 of the bare /{slug}: Next streamed the page shell
 // (about 10 KB) before redirect() turned it into a 307. proxy.ts now answers it with no page (at most the target).
 const REDIRECTS = [
@@ -242,6 +265,7 @@ async function main() {
   try {
     await checkAgencyPages(port, failures);
     await checkAaPages(port, failures);
+    await checkPlanChat(port, failures);
     await checkRedirects(port, failures);
     await checkApiErrors(port, failures);
   } finally {

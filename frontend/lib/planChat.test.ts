@@ -11,6 +11,7 @@ import {
   historyForRequest,
   locksComposer,
   noticeFor,
+  plainPlanChat,
   proposalSummary,
   readChatAnswer,
   showsAiLabel,
@@ -120,4 +121,26 @@ test("S277: only a reply the model wrote carries the AI label; server sentences 
   assert.doesNotMatch(header, /AiNotice/, "the header carries no AI notice");
   assert.match(panel, /\{showsAiLabel\(l\) && \(\s*<AiNotice[^>]*variant="narration"/, "the notice sits under an AI-written reply");
   assert.match(CHAT_COPY.en.intro, /AI assistant/);
+});
+
+test("AA-1186: the plain planner keeps the chat unless the planner-settings answer switches it off", () => {
+  assert.equal(plainPlanChat({ plan_chat: false }), false);
+  for (const on of [{ plan_chat: true }, {}, null, undefined, { plan_chat: "false" }]) assert.equal(plainPlanChat(on), true);
+});
+
+// The rendered desktop planner, on and off, is checked on the production build (scripts/check-agency-render.mjs).
+test("AA-1186: every way into the chat hangs on the server's switch, and each planner page passes it", () => {
+  const app = read("../app/plan/PlannerApp.tsx");
+  const layout = app.slice(app.indexOf("function Layout("), app.indexOf("function plannerBrand("));
+  assert.doesNotMatch(layout, /<SideTabs|<PlanChat|data-testid="mobile-chat-tab"/, "the chat's parts are not in Layout itself");
+  assert.match(layout, /<SidePanel planChat=\{planChat\}/);
+  assert.match(layout, /\{planChat && <MobileChatView /);
+  assert.match(layout, /\{planChat && <MobileChatTab /);
+  const panel = app.slice(app.indexOf("function SidePanel("), app.indexOf("function MobileChatView("));
+  const off = panel.slice(panel.indexOf("if (!planChat)"), panel.indexOf("<SideTabs"));
+  assert.match(off, /<TripPanel \/>/);
+  assert.doesNotMatch(off, /chat"|PlanChat \/|tabpanel/);
+  assert.match(app, /\n {2}planChat: boolean;\n {2}tenantSlug\?/, "required: a new page has to say where its switch comes from");
+  assert.match(read("../app/plan/page.tsx"), /planChat=\{planChat\}/);
+  assert.match(read("../app/[tenant]/plan/page.tsx"), /planChat=\{site\.plan_chat\}/);
 });

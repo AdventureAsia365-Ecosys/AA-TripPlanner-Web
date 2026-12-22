@@ -565,25 +565,25 @@ async def _me(method: str, path: str, *, conn, guest_token: Optional[str],
 
 
 # AA-1041 slice 2: the planning chat. The reasons a turn is not run, by what the planner tells the traveller.
-_CHAT_BUDGET_REASONS = frozenset({monthly_spend.REASON_APP_CAP, monthly_spend.REASON_TENANT_CAP,
-                                  llm_gateway.REASON_CAP, tenant_budget.REASON_CAP, tenant_sessions.REASON_CAP})
+_CHAT_PAUSE_KINDS = {plan_chat_switch.REASON_OFF: "off", **dict.fromkeys(
+    (monthly_spend.REASON_APP_CAP, monthly_spend.REASON_TENANT_CAP, llm_gateway.REASON_CAP, tenant_budget.REASON_CAP,
+     tenant_sessions.REASON_CAP), "budget")}
 
 
 def _chat_paused(trip_id: str, reason: Optional[str]) -> dict:
-    """200 `status: paused`: the chat does not answer now. `reason` is "budget" (a money cap is reached: the planner
-    says the chat is paused until next month / later), "off" (AA-1186: the chat is switched off for this planner, or
-    its switch cannot be read) or "unavailable" (AI paused, the provider down, a spend read failed); the detail code
-    goes to the log line only."""
-    kind = "budget" if reason in _CHAT_BUDGET_REASONS else (
-        reason if reason == plan_chat_switch.REASON_OFF else "unavailable")
+    """200 `status: paused`, `reason` "budget" (a money cap is reached), "off" (AA-1186: switched off for this planner)
+    or "unavailable" (AI paused, the provider down, a spend read failed); the detail code goes to the log line only."""
+    kind = _CHAT_PAUSE_KINDS.get(reason, "unavailable")
     observability.emit("plan_chat_paused", reason=kind, detail=reason)
     return _resp(200, {"trip_id": trip_id, "status": "paused", "reason": kind})
 
 
 async def _chat_gate(conn) -> Optional[str]:
-    """None when a chat model call may run now, else why not: the chat's monthly caps (app, then tenant), then the
-    daily app caps and the tenant's AI budget (`budget_status`). Fails closed."""
+    """None when a chat model call may run now, else why not: the chat's switch (AA-1186), its monthly caps (app, then
+    tenant), then the daily app caps and the tenant's AI budget (`budget_status`). Fails closed."""
     tid = tenant.current_id()
+    if not await plan_chat_switch.enabled(conn, tid):
+        return plan_chat_switch.REASON_OFF
     reason = await monthly_spend.check(conn, plan_chat.STAGE, tid,
                                        app_cap_usd=settings.get(settings.PLAN_CHAT_MONTHLY_CAP_USD),
                                        tenant_cap_usd=settings.get(settings.PLAN_CHAT_TENANT_MONTHLY_CAP_USD, tid))
@@ -598,18 +598,14 @@ async def _chat_gate(conn) -> Optional[str]:
 async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], caller: account_mod.Caller,
                 client: ratelimit.Client) -> dict:
     """POST /trip/{id}/chat {session_id, message, history?} (backend/assembly/plan_chat.py). The session must own the
-    trip (_guard: a chat turn costs model spend). Order, so that nothing that cannot reach a model is counted: the
-    request checks and the personal-data screen (AA-1186, plan_chat.request_check), the chat switch of this planner
-    (plan_chat_switch: the setting and the pilot rule), the money gates (monthly, daily, tenant budget), the route (AI
-    switch), the per-session and per-IP limits (429), then the turn. The chat writes no trip state: the planner applies
-    a proposal through the existing mutations."""
+    trip (_guard). Order, so that nothing that cannot reach a model is counted: the request checks and the personal-data
+    screen (AA-1186), the switch and the money gates (_chat_gate), the route (AI switch), the per-session and per-IP
+    limits (429), then the turn. It writes no trip state: the planner applies a proposal through its own mutations."""
     session_id, message = body.get("session_id"), body.get("message")
     if early := plan_chat.request_check(trip_id, session_id, message):   # a 400, or 200 with the privacy refusal
         return _resp(*early)
     if denied := await _guard(conn, trip_id, session_id, guest_token, "chat", caller):
         return denied
-    if not await plan_chat_switch.enabled(conn, tenant.current_id()):   # AA-1186: off for this agency (the setting)
-        return _chat_paused(trip_id, plan_chat_switch.REASON_OFF)
     reason = await _chat_gate(conn)
     if reason is not None:
         return _chat_paused(trip_id, reason)

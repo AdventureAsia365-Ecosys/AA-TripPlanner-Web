@@ -9,6 +9,12 @@
 // when the page language is Vietnamese (`<html lang="vi">`), as lib/aiNotices.ts.
 import { noticeLang, type AiNoticeLang } from "./aiNotices.ts";
 
+/** AA-1186: the chat switch of Adventure Asia's own planner in a /browse/planner-settings answer (`plan_chat`): off only
+ * when the server says so. An agency's planner reads its own answer instead (lib/tenantSite.ts: on only when it says so). */
+export function plainPlanChat(body: unknown): boolean {
+  return (body as { plan_chat?: unknown } | null | undefined)?.plan_chat !== false;
+}
+
 export const MAX_MESSAGE_CHARS = 500; // backend/assembly/plan_chat.py MAX_MESSAGE_CHARS
 export const HISTORY_TURNS = 6; // plan_chat.MAX_HISTORY_TURNS
 export const HISTORY_CHARS = 600; // plan_chat.MAX_HISTORY_CHARS

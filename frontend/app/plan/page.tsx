@@ -21,7 +21,7 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
 
 export default async function PlanPage({ searchParams }: Props) {
   // AA-1223: the days of the link and the route finder follow the planner settings (lib/dayRange.ts); AA-1264: so does
-  // the hand-off switch (the planner's end action, lib/advisorDemo.ts).
-  const [sp, { dayRange, advisorDemo }] = await Promise.all([searchParams, getPlannerSettings()]);
-  return <PlannerApp intent={{ ...parseIntent(sp, dayRange), advisorDemo }} />;
+  // the hand-off switch (the planner's end action, lib/advisorDemo.ts); AA-1186: and the planning chat's switch.
+  const [sp, { dayRange, advisorDemo, planChat }] = await Promise.all([searchParams, getPlannerSettings()]);
+  return <PlannerApp intent={{ ...parseIntent(sp, dayRange), advisorDemo }} planChat={planChat} />;
 }

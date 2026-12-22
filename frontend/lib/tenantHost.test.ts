@@ -17,7 +17,7 @@ import { TENANT_MISS_TTL_MS, TENANT_TTL_MS, TenantLookupUnavailable } from "./te
 const OWN = "tripplanner.planner-zone.example.test";
 const TENANT = "4b1d7e57-0000-4000-8000-0000000000a1";
 const BODY = { tenant: { tenant_id: TENANT, slug: "quillmere-voyages", name: "Quillmere Voyages", kind: "agency",
-  launcher: true, branding_badge: false, theme: { accent: "#1a2b3c" }, locale: "en" } };
+  launcher: true, branding_badge: false, theme: { accent: "#1a2b3c" }, locale: "en", plan_chat: true } };
 
 test("request host: lower-case, no port, no trailing dot, first of a list", () => {
   assert.equal(requestHost("Trip.Quillmere.Example.Invalid:443"), "trip.quillmere.example.invalid");
