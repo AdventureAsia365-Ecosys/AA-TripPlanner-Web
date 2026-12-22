@@ -38,7 +38,7 @@
   - **Trip length range (AA-1223, CIS 516)**: the days a traveller can ask for are the CIS settings
     `tripplanner.planner.days_min` / `days_max` (default 2 / 30; bounds 1-7 / 14-60, so min < max). The browse Lambda
     checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max,
-    advisor_demo}`, 60 s cache; AA-1264 added the hand-off switch, read by the planner pages through
+    advisor_demo, plan_chat}`, 60 s cache; AA-1186 added the plain planner's chat switch; AA-1264 added the hand-off switch, read by the planner pages through
     `getPlannerSettings`); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
     search, the route finder and `/plan?days=` use it (`frontend/lib/dayRange.ts`; default 2-30 when unreadable). A
     days field keeps the raw text while typing and is checked on blur / submit; a value brought inside the range
@@ -258,7 +258,8 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   the slug on the server through the browse Lambda: `GET /browse/tenant/{slug}` (`backend/browse/tenant_site.py`)
   reads the CIS contract view `catalog.v_tenant_tripplanner_v1` (CIS 379, contract `tenant.entitlements.v1` 1.4,
   SELECT to `tripplanner`) and answers only a **served** tenant (in service and `tp.hosted` live): tenant id, slug,
-  trading name, kind, launcher, the BO-8 badge flag, theme (kit token -> `#rrggbb`, filtered again here) and locale.
+  trading name, kind, launcher, the BO-8 badge flag, theme (kit token -> `#rrggbb`, filtered again here), locale and `plan_chat`
+  (AA-1186: whether this agency's planner offers the planning chat, `backend/shared/plan_chat_switch.py`).
   Unknown, add-on-less, suspended and badly shaped slugs are the same 404 (no shared cache; the BFF keeps a per-
   instance cache of 60 s, 30 s for a miss, `lib/tenantSite.ts`). Until CIS 379 is applied the view is absent (42P01 /
   42501): every slug is a 404 (log `tenant_view_unreadable`), the bare paths are unaffected. Any other read error is a

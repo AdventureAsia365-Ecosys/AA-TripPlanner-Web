@@ -140,6 +140,13 @@
   tenant's AI budget); fail closed. At a cap: 200 `{status: "paused", reason: "budget"}`, the planner closes the
   composer with a plain line; AI off / provider down / unreadable spend: `reason: "unavailable"`. UI:
   `components/PlanChat.tsx`, a "Plan with chat" tab of the desktop side panel and a "Chat" view on a phone.
+  **Switch per agency (AA-1186, `backend/shared/plan_chat_switch.py`)**: `tripplanner.ai.plan_chat_enabled` (CIS
+  Platform › Settings, a platform value and one per agency). An agency's own value wins; without one a pilot agency
+  (`catalog.v_tenant_tripplanner_v1.is_pilot`) has no chat and any other follows the platform value (default on); the
+  setting or the marker unreadable = off for an agency, while AA's own planner keeps the code default. Off: first step
+  of `_chat_gate`, 200 `{status: "paused", reason: "off"}` before the money gates, no model call, no ledger row; the
+  page has no tab, view or button (`plan_chat` of `GET /browse/tenant/{slug}`, or of `GET /browse/planner-settings` on
+  the plain planner). Log line `plan_chat_switch_unreadable` (`setting` / `pilot_marker`).
   **Fail-closed personal-data screen (AA-1186, `backend/assembly/chat_pii.py`)**: before any SQL, gate or model call
   (`plan_chat.request_check`), the message is screened. Personal data with a clean shape is replaced by a placeholder
   (e-mail, phone numbers incl. Vietnamese `0` / `84` / `+84` forms with any separators, CMND 9 / CCCD 12 digits,
