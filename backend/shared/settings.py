@@ -61,6 +61,7 @@ NARRATION_CACHE_TTL_HOURS = "tripplanner.ai.narration_cache_ttl_hours"
 NARRATION_MAX_TOKENS = "tripplanner.ai.narration_max_tokens"
 PLAN_CHAT_MAX_STEPS = "tripplanner.ai.plan_chat_max_steps"
 PLAN_CHAT_MAX_TOKENS = "tripplanner.ai.plan_chat_max_tokens"
+PLAN_CHAT_ENABLED = "tripplanner.ai.plan_chat_enabled"  # AA-1186: the chat, per agency (plan_chat_switch.py)
 ADVISOR_HANDOFF_DEMO = "tripplanner.handoff.advisor_demo"
 REQUIRE_REGISTRATION = "tripplanner.handoff.require_registration"
 SPEND_ENVIRONMENT = "tripplanner.spend.environment"  # AA-1126 (CIS 447): dev | prod
@@ -110,6 +111,7 @@ SETTINGS: dict[str, Setting] = {s.key: s for s in (
     Setting(NARRATION_MAX_TOKENS, "int", "NARRATION_MAX_TOKENS", 400, 4000),
     Setting(PLAN_CHAT_MAX_STEPS, "int", "PLAN_CHAT_MAX_STEPS", 1, 5),
     Setting(PLAN_CHAT_MAX_TOKENS, "int", "PLAN_CHAT_MAX_TOKENS", 200, 2000),
+    Setting(PLAN_CHAT_ENABLED, "bool", "PLAN_CHAT_ENABLED", tenant_scoped=True),
     Setting(ADVISOR_HANDOFF_DEMO, "bool", "ADVISOR_HANDOFF_DEMO"),
     Setting(REQUIRE_REGISTRATION, "bool", "REQUIRE_REGISTRATION_BEFORE_HANDOFF"),
     Setting(SPEND_ENVIRONMENT, "enum", "TP_SPEND_ENVIRONMENT", allowed=(SPEND_DEV, SPEND_PROD)),
@@ -147,6 +149,7 @@ def _typed(s: Setting, value: Any) -> Any:
 @dataclass
 class _State:
     snapshot: Optional[dict] = None       # (key, tenant_id | None) -> (value, version)
+    refused: frozenset = frozenset()      # the (key, tenant_id | None) of the view's rows snapshot_of left out
     loaded_at: float = -1e18
     retry_after: float = 0.0
     source: str = "fallback"              # view | fallback (never read, view missing) | last_good (a read failed)
@@ -220,6 +223,7 @@ async def refresh(db: Any, *, force: bool = False) -> str:
                                detail=str(e)[:200])
         return _state.source
     _state.snapshot, _state.loaded_at, _state.source, _state.error = snapshot_of(rows), now, "view", None
+    _state.refused = frozenset((r["key"], r["tenant_id"]) for r in rows) - _state.snapshot.keys()
     return _state.source
 
 
@@ -234,6 +238,14 @@ def resolve(key: str, tenant_id: Optional[str] = None) -> tuple[Any, str, Option
         value, version = snap[(key, None)]
         return value, "platform", version
     return s.fallback(), "fallback", None
+
+
+def readable(key: str, tenant_id: Optional[str] = None) -> bool:
+    """True when the value in force comes from a good read of the view: the last read worked, the key is there and the
+    tenant's own row (if any) was not refused. For a switch that must fail closed (AA-1186): ``resolve`` alone would
+    serve the code default, the last good snapshot, or the platform value in place of a refused own value."""
+    return (_state.source == "view" and (key, None) in (_state.snapshot or {})
+            and (key, None if tenant_id is None else str(tenant_id)) not in _state.refused)
 
 
 def get(key: str, tenant_id: Optional[str] = None) -> Any:

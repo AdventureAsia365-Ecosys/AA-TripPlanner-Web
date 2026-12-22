@@ -58,7 +58,7 @@ from backend.assembly import activities as activities_mod, day_addons
 from backend.assembly import coverage as coverage_mod
 from backend.assembly import suggestions as suggest_mod
 from backend.shared import component_ids, llm_gateway, m2m_auth, observability, ratelimit, tenant, tenant_assertion
-from backend.shared import monthly_spend, settings, tenant_budget, tenant_sessions
+from backend.shared import monthly_spend, plan_chat_switch, settings, tenant_budget, tenant_sessions
 
 _COMPONENTS_RE = re.compile(r"^/trip/([^/]+)/components$")
 _COMPONENT_ITEM_RE = re.compile(r"^/trip/([^/]+)/components/([^/]+)$")
@@ -571,9 +571,11 @@ _CHAT_BUDGET_REASONS = frozenset({monthly_spend.REASON_APP_CAP, monthly_spend.RE
 
 def _chat_paused(trip_id: str, reason: Optional[str]) -> dict:
     """200 `status: paused`: the chat does not answer now. `reason` is "budget" (a money cap is reached: the planner
-    says the chat is paused until next month / later) or "unavailable" (AI paused, the provider down, a spend read
-    failed); the detail code goes to the log line only."""
-    kind = "budget" if reason in _CHAT_BUDGET_REASONS else "unavailable"
+    says the chat is paused until next month / later), "off" (AA-1186: the chat is switched off for this planner, or
+    its switch cannot be read) or "unavailable" (AI paused, the provider down, a spend read failed); the detail code
+    goes to the log line only."""
+    kind = "budget" if reason in _CHAT_BUDGET_REASONS else (
+        reason if reason == plan_chat_switch.REASON_OFF else "unavailable")
     observability.emit("plan_chat_paused", reason=kind, detail=reason)
     return _resp(200, {"trip_id": trip_id, "status": "paused", "reason": kind})
 
@@ -597,13 +599,17 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
                 client: ratelimit.Client) -> dict:
     """POST /trip/{id}/chat {session_id, message, history?} (backend/assembly/plan_chat.py). The session must own the
     trip (_guard: a chat turn costs model spend). Order, so that nothing that cannot reach a model is counted: the
-    request checks and the personal-data screen (AA-1186, plan_chat.request_check), the money gates (monthly, daily,
-    tenant budget), the route (AI switch), the per-session and per-IP limits (429), then the turn. The chat writes no trip state: the planner applies a proposal through the existing mutations."""
+    request checks and the personal-data screen (AA-1186, plan_chat.request_check), the chat switch of this planner
+    (plan_chat_switch: the setting and the pilot rule), the money gates (monthly, daily, tenant budget), the route (AI
+    switch), the per-session and per-IP limits (429), then the turn. The chat writes no trip state: the planner applies
+    a proposal through the existing mutations."""
     session_id, message = body.get("session_id"), body.get("message")
     if early := plan_chat.request_check(trip_id, session_id, message):   # a 400, or 200 with the privacy refusal
         return _resp(*early)
     if denied := await _guard(conn, trip_id, session_id, guest_token, "chat", caller):
         return denied
+    if not await plan_chat_switch.enabled(conn, tenant.current_id()):   # AA-1186: off for this agency (the setting)
+        return _chat_paused(trip_id, plan_chat_switch.REASON_OFF)
     reason = await _chat_gate(conn)
     if reason is not None:
         return _chat_paused(trip_id, reason)
