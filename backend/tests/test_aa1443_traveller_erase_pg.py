@@ -1,0 +1,194 @@
+"""AA-1443 (GL-28) integration — tp_traveller_erase on a real Postgres, as the runtime role ``tripplanner`` through
+the jobs Lambda's own ``handler.serve``.
+
+Runs only with ``pytest --pg-dsn postgresql://postgres@127.0.0.1:<port>/postgres`` (a SUPERUSER DSN of a throwaway
+LOCAL Postgres with pgvector). The database is the tp-031 replay with its invented TARGET and OTHER rows
+(``migrations/tests/test_tp031_pg.erasure_database``); each test adds one invented traveller (a customer, a sign-in
+account, a session in OTHER with a draft, two events and a hand-off outbox row) and a stand-in of the CIS account view
+``catalog.v_tenant_account_v1`` (a table behind a view, SELECT to tripplanner).
+
+Checks: a DRY RUN counts the traveller's rows and changes nothing; an apply without that DRY RUN's hash, outside prod
+without a marker view, or touching the pilot tenant is refused and changes nothing; the apply deletes the events,
+drafts, session and customer, rebuilds the outbox payload (no name or e-mail, the row kept) and anonymises the account,
+while every other row stays; a verification then finds nothing; a trip-only run deletes the trip and keeps its session.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+
+asyncpg = pytest.importorskip("asyncpg")
+
+from backend.jobs import handler, traveller_erase  # noqa: E402
+
+MIGRATION_TESTS = Path(__file__).resolve().parents[2] / "migrations" / "tests"
+OTHER = "b8b8b8b8-0000-4000-8000-0000000000e2"      # the invented tenants of test_tp030_pg.py
+TARGET = "a7a7a7a7-0000-4000-8000-0000000000e1"
+CUSTOMER = "e1443000-0000-4000-8000-000000000c01"
+ACCOUNT = "e1443000-0000-4000-8000-000000000a01"
+SESSION = "e1443000-0000-4000-8000-000000000501"
+TRIP = "e1443000-0000-4000-8000-000000000701"
+DEV = {"ENVIRONMENT": "dev"}
+PROD = {"ENVIRONMENT": "prod"}
+TABLES = ("sessions", "trip_drafts", "trip_events", "outbox", "customers", "traveller_accounts")
+ACCOUNT_STANDIN = """
+CREATE SCHEMA IF NOT EXISTS catalog;
+CREATE TABLE catalog.account_standin (tenant_id uuid, is_pilot boolean, is_synthetic boolean);
+CREATE VIEW catalog.v_tenant_account_v1 AS SELECT tenant_id, is_pilot, is_synthetic FROM catalog.account_standin;
+GRANT USAGE ON SCHEMA catalog TO tripplanner;
+GRANT SELECT ON catalog.v_tenant_account_v1 TO tripplanner;
+"""
+
+
+def _replay():
+    if str(MIGRATION_TESTS) not in sys.path:
+        sys.path.insert(0, str(MIGRATION_TESTS))
+    import test_tp025_pg as replay  # noqa: E402  (the drop helper)
+    import test_tp031_pg as tp031  # noqa: E402  (the tp-031 database)
+    return replay, tp031
+
+
+@pytest.fixture(scope="module")
+def pg_dsn(request):
+    dsn = request.config.getoption("--pg-dsn")
+    if not dsn:
+        pytest.skip("integration: pass --pg-dsn with a superuser DSN of a throwaway local Postgres")
+    host = urlparse(dsn).hostname or "localhost"
+    if host not in ("localhost", "127.0.0.1", "::1"):
+        pytest.skip(f"integration tests only run against a local Postgres, not {host}")
+    return dsn
+
+
+@pytest.fixture
+def db(pg_dsn):
+    replay, tp031 = _replay()
+    ctx, error = tp031.erasure_database(pg_dsn)
+    try:
+        assert error is None, error
+        yield ctx
+    finally:
+        replay._drop(pg_dsn, ctx["name"])
+
+
+@pytest.fixture
+async def env(db):
+    su = await asyncpg.connect(db["su_dsn"])
+    pool = await asyncpg.create_pool(db["tp_dsn"], min_size=1, max_size=1)
+    await su.execute("INSERT INTO tripplanner.customers (id, name, email, created_at, contact_consent) "
+                     "VALUES ($1::uuid, 'Wren Abernathy', 'wren@example.test', now(), true)", CUSTOMER)
+    await su.execute("INSERT INTO tripplanner.traveller_accounts (id, iss, sub) VALUES ($1::uuid, "
+                     "'https://issuer.example.test', 'invented-sub-1443')", ACCOUNT)
+    await su.execute("INSERT INTO tripplanner.sessions (id, tenant_id, customer_id, account_id) "
+                     "VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)", SESSION, OTHER, CUSTOMER, ACCOUNT)
+    await su.execute("INSERT INTO tripplanner.trip_drafts (id, session_id, tenant_id, itinerary) VALUES "
+                     "($1::uuid, $2::uuid, $3::uuid, '{\"days\": [{\"day\": 1, \"name\": \"Saltmarsh Cove\"}]}')",
+                     TRIP, SESSION, OTHER)
+    for _ in range(2):
+        await su.execute("INSERT INTO tripplanner.trip_events (trip_id, session_id, event_type, payload, tenant_id) "
+                         "VALUES ($1::uuid, $2::uuid, 'add_day', '{}', $3::uuid)", TRIP, SESSION, OTHER)
+    payload = {"contract": "inquiry.submitted", "version": "1.4", "trip_id": TRIP,
+               "customer": {"customer_id": CUSTOMER, "name": "Wren Abernathy", "email": "wren@example.test"}}
+    await su.execute("INSERT INTO tripplanner.outbox (event, schema_version, idempotency_key, aggregate_id, payload, "
+                     "tenant_id) VALUES ('inquiry.submitted', 1, 'it-1443-handoff', $1::uuid, $2::jsonb, $3::uuid)",
+                     TRIP, json.dumps(payload), OTHER)
+    try:
+        yield {"su": su, "pool": pool}
+    finally:
+        await pool.close()
+        await su.close()
+
+
+async def _markers(su, pilot: str | None) -> None:
+    await su.execute(ACCOUNT_STANDIN)
+    for t in (TARGET, OTHER):
+        await su.execute("INSERT INTO catalog.account_standin VALUES ($1::uuid, $2, true)", t, t == pilot)
+
+
+async def _enqueue(env, payload, monkeypatch, environ):
+    monkeypatch.setattr(traveller_erase.os, "environ", environ)
+    out = await handler.serve({"op": "enqueue", "kind": traveller_erase.KIND, "payload": payload},
+                              pool=env["pool"], worker="test-worker", time_left=lambda: 600.0)
+    assert len(out["jobs"]) == 1, out
+    return out["jobs"][0]
+
+
+async def _fingerprint(su) -> str:
+    """Every row of the six tables (as the superuser, which bypasses row security)."""
+    parts = []
+    for t in TABLES:
+        parts.append(await su.fetchval(f"SELECT coalesce(string_agg(md5(x::text), ',' ORDER BY x.id), '') AS f "
+                                       f"FROM tripplanner.{t} x"))
+    return "|".join(parts)
+
+
+async def _rows_of_others(su) -> str:
+    return "|".join([
+        await su.fetchval(f"SELECT coalesce(string_agg(md5(x::text), ',' ORDER BY x.id), '') AS f FROM tripplanner.{t} x "
+                          f"WHERE {where}")
+        for t, where in (("sessions", f"id <> '{SESSION}'"), ("trip_drafts", f"id <> '{TRIP}'"),
+                         ("trip_events", f"trip_id <> '{TRIP}'"), ("outbox", f"aggregate_id <> '{TRIP}'"),
+                         ("customers", f"id <> '{CUSTOMER}'"))
+    ])
+
+
+SUBJECT = {"customer_ids": [CUSTOMER], "account_ids": [ACCOUNT]}
+
+
+async def test_dry_run_apply_verify_erase_only_the_traveller(env, monkeypatch):
+    su = env["su"]
+    before, others = await _fingerprint(su), await _rows_of_others(su)
+    dry = await _enqueue(env, SUBJECT, monkeypatch, DEV)
+    assert dry["status"] == "succeeded", dry
+    result = dry["result"]
+    assert result["status"] == "ok" and result["mode"] == "dry_run"
+    assert {t["table"]: t["rows"] for t in result["tables"]} == {
+        "tripplanner.trip_events": 2, "tripplanner.trip_drafts": 1, "tripplanner.outbox": 1,
+        "tripplanner.sessions": 1, "tripplanner.customers": 1, "tripplanner.traveller_accounts": 1}
+    assert await _fingerprint(su) == before  # a DRY RUN changes nothing
+
+    stale = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": "e" * 64}, monkeypatch, PROD)
+    assert stale["result"]["error_code"] == "dry_run_missing"
+    unknown = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
+    assert unknown["result"]["error_code"] == "tenant_markers_unknown"  # outside prod: who is the pilot?
+    await _markers(su, pilot=OTHER)
+    pilot = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
+    assert pilot["result"]["status"] == "refused" and pilot["result"]["error_code"] == "pilot_refused"
+    assert pilot["result"]["attention"] is True
+    assert await _fingerprint(su) == before
+
+    await su.execute("UPDATE catalog.account_standin SET is_pilot = false")
+    done = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
+    assert done["status"] == "succeeded" and done["result"]["status"] == "ok", done
+    assert all(t["rows_after"] == 0 for t in done["result"]["tables"])
+    for t, where in (("sessions", "id"), ("trip_drafts", "id"), ("customers", "id")):
+        key = {"sessions": SESSION, "trip_drafts": TRIP, "customers": CUSTOMER}[t]
+        assert await su.fetchval(f"SELECT count(*) FROM tripplanner.{t} WHERE {where} = $1::uuid", key) == 0
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.trip_events WHERE trip_id = $1::uuid", TRIP) == 0
+    row = await su.fetchrow("SELECT payload::text AS payload, redacted_at FROM tripplanner.outbox "
+                            "WHERE aggregate_id = $1::uuid", TRIP)
+    kept = json.loads(row["payload"])
+    assert row["redacted_at"] is not None and kept["customer"]["name"] is None and kept["customer"]["email"] is None
+    assert await su.fetchval("SELECT sub FROM tripplanner.traveller_accounts WHERE id = $1::uuid", ACCOUNT) == \
+        f"erased:{ACCOUNT}"
+    assert await _rows_of_others(su) == others  # every other row stays
+
+    checked = await _enqueue(env, {**SUBJECT, "verify": True}, monkeypatch, DEV)
+    assert checked["result"]["status"] == "ok" and checked["result"]["rows_left"] == 0
+
+
+async def test_a_trip_only_run_keeps_the_session(env, monkeypatch):
+    su = env["su"]
+    dry = await _enqueue(env, {"trip_ids": [TRIP]}, monkeypatch, PROD)
+    rows = {t["table"]: t["rows"] for t in dry["result"]["tables"]}
+    assert rows["tripplanner.trip_drafts"] == 1 and rows["tripplanner.trip_events"] == 2
+    assert rows["tripplanner.sessions"] == 0 and rows["tripplanner.customers"] == 0
+    done = await _enqueue(env, {"trip_ids": [TRIP], "dry_run": False, "expect_plan": dry["result"]["plan_hash"]},
+                          monkeypatch, PROD)
+    assert done["result"]["status"] == "ok", done
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.trip_drafts WHERE id = $1::uuid", TRIP) == 0
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.sessions WHERE id = $1::uuid", SESSION) == 1
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.customers WHERE id = $1::uuid", CUSTOMER) == 1

@@ -96,6 +96,11 @@
   `tp_tenant_erase` jobs only (every other kind keeps the daily cadence). Reserved concurrency 1 still holds: an
   event that finds the function busy waits in Lambda's async queue (max event age 1 h). The not-run alarm counts
   the daily tick's `jobs_run` log line (op `tick`), not invocations, so the feed does not hide a stopped tick.
+- **`tp_traveller_erase`** (AA-1443, go-live gate GL-28; `backend/jobs/traveller_erase.py`): one traveller's
+  erasure by `customer_ids` / `account_ids` / `trip_ids` (operator `enqueue`, DRY RUN by default, then an apply with the
+  DRY RUN's `expect_plan`, then `verify`). Deletes the trips' events and drafts, the sessions and the customers no other
+  session links; rebuilds the trips' outbox payloads (ids only, row kept); replaces a traveller account's `sub` with
+  `erased:<id>`. Outside prod it refuses the pilot tenant's rows. The job row is the run record (`docs/jobs-runbook.md`).
 - **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than 90 days
   get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus
   `customer.identity`): name, email, phone, identity and custom day notes nulled, unknown keys dropped; `redacted_at`
