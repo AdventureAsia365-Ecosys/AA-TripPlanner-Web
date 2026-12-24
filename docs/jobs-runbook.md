@@ -210,3 +210,33 @@ Payloads for the `enqueue` op (same invoke command as the tenant kinds above, `"
 {"op":"enqueue","kind":"tp_traveller_erase","payload":{"customer_ids":["<uuid>"],"account_ids":["<uuid>"],"dry_run":false,"expect_plan":"<plan_hash>"}}
 {"op":"enqueue","kind":"tp_traveller_erase","payload":{"customer_ids":["<uuid>"],"account_ids":["<uuid>"],"verify":true}}
 ```
+
+**Where the markers come from.** Outside prod the apply asks CIS whether each tenant is the pilot or synthetic, in this
+order: the erasure request view `catalog.v_tenant_erasure_v1` (rows only while a request exists), the account view
+`catalog.v_tenant_account_v1` (granted to Booking, not to TripPlanner), then TripPlanner's own tenant view
+`catalog.v_tenant_tripplanner_v1` (`is_pilot`, and `is_synthetic` from the AA-1443 CIS migration, contract
+tenant.entitlements.v1 1.15). A tenant without a TripPlanner subscription has no row there: its apply stays
+`tenant_markers_unknown`.
+
+### Synthetic traveller for the Dev drill (`tp_synthetic_traveller_seed`)
+
+A real agency traveller is created only through the agency's planner (BFF-signed tenant assertion), so the GL-28
+drill on Dev gets its subject from this kind. Operator `enqueue` only, one attempt, only where `ENVIRONMENT` is dev, test
+or local.
+
+- Payload: `tenant_id` or `tenant_slug` (exactly one) and `seed_key` (1 to 40 of `a-z`, `0-9`, `-`).
+- Writes, under the jobs system scope, one `tripplanner.customers` row (name `SYNTHETIC drill traveller <key>`, an
+  `example.invalid` e-mail, no phone, no consent), one session of the tenant, one draft trip (empty itinerary) and two
+  `add_day` events (synthetic notes). Every id is a UUIDv5 of the tenant and the key: the same key again creates
+  nothing and returns the same ids; after an erase it creates the traveller again.
+- Refused (a result with `attention: true`, nothing written): `prod_refused` (`ENVIRONMENT` prod / production),
+  `environment_refused` (`ENVIRONMENT` unset or any value other than dev, test, local),
+  `aa_hosted_refused` (the AA-hosted tenant), `pilot_refused`, `not_synthetic`, `tenant_markers_unknown` (CIS markers
+  as above).
+- Result: `tenant_id`, `customer_id`, `session_id`, `trip_id` and `created` per table. Then run `tp_traveller_erase`
+  with `customer_ids: [customer_id]` (DRY RUN, apply in the approved window, verify with
+  `trip_ids: <trips_resolved>`).
+
+```json
+{"op":"enqueue","kind":"tp_synthetic_traveller_seed","payload":{"tenant_id":"<uuid>","seed_key":"gl28-drill"}}
+```

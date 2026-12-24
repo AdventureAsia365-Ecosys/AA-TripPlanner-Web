@@ -102,7 +102,14 @@
   session links; rebuilds the trips' outbox payloads (ids only, row kept); replaces a traveller account's `sub` with
   `erased:<id>`. The trip set is fixed once before the first write. An apply needs the deployment's erasure apply
   switch `TENANT_ERASE_APPLY_ENABLED` (shared with `tp_tenant_erase`, default off); outside prod it touches only rows
-  of tenants CIS marks synthetic (never the pilot). The job row is the run record (`docs/jobs-runbook.md`).
+  of tenants CIS marks synthetic (never the pilot). The job row is the run record (`docs/jobs-runbook.md`). The
+  markers come from the request view, the account view, then `catalog.v_tenant_tripplanner_v1` (`is_synthetic` from
+  the AA-1443 CIS migration, contract tenant.entitlements.v1 1.15; `tenant_target.MARKER_SOURCES`).
+- **`tp_synthetic_traveller_seed`** (AA-1443, `backend/jobs/synthetic_traveller_seed.py`): the Dev drill's subject. An
+  operator `enqueue` with `tenant_id` | `tenant_slug` and `seed_key` writes one invented traveller (customer, session,
+  draft trip, two `add_day` events; synthetic values, ids = UUIDv5 of tenant and key, so idempotent) of a tenant CIS
+  marks synthetic; runs only where `ENVIRONMENT` is dev, test or local (allowlist), refused for the AA-hosted tenant, the pilot, a tenant not marked synthetic or without a
+  readable marker. Ids and counts only in the result.
 - **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than 90 days
   get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus
   `customer.identity`): name, email, phone, identity and custom day notes nulled, unknown keys dropped; `redacted_at`

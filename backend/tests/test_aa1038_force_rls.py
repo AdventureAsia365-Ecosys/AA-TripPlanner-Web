@@ -81,8 +81,10 @@ def test_every_job_module_that_names_a_tenant_table_opens_the_system_scope():
     named = {n: src for n, src in _sources("jobs").items() if SQL_TABLE_RE.search(src)}
     # AA-1093: the tenant backup and its restore drill read the four tables of one tenant under the system scope; the
     # erase's verification census counts the tenant's rows left in them (tenant.erasure.v1), under the same scope.
-    # AA-1443: the traveller erase reads and erases one person's rows across every tenant, under the same scope.
+    # AA-1443: the traveller erase reads and erases one person's rows across every tenant, under the same scope; the
+    # Dev-only synthetic traveller seed writes one invented traveller of a synthetic tenant, naming that tenant.
     assert sorted(named) == ["backend/jobs/lead_deliver.py", "backend/jobs/outbox_redact.py",
+                             "backend/jobs/synthetic_traveller_seed.py",
                              "backend/jobs/tenant_backup.py", "backend/jobs/tenant_erase.py",
                              "backend/jobs/tenant_restore_drill.py", "backend/jobs/traveller_erase.py"], sorted(named)
     for name, src in named.items():
