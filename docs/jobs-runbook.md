@@ -221,7 +221,8 @@ tenant.entitlements.v1 1.15). A tenant without a TripPlanner subscription has no
 ### Synthetic traveller for the Dev drill (`tp_synthetic_traveller_seed`)
 
 A real agency traveller is created only through the agency's planner (BFF-signed tenant assertion), so the GL-28
-drill on Dev gets its subject from this kind. Operator `enqueue` only, one attempt, never in prod.
+drill on Dev gets its subject from this kind. Operator `enqueue` only, one attempt, only where `ENVIRONMENT` is dev, test
+or local.
 
 - Payload: `tenant_id` or `tenant_slug` (exactly one) and `seed_key` (1 to 40 of `a-z`, `0-9`, `-`).
 - Writes, under the jobs system scope, one `tripplanner.customers` row (name `SYNTHETIC drill traveller <key>`, an
@@ -229,6 +230,7 @@ drill on Dev gets its subject from this kind. Operator `enqueue` only, one attem
   `add_day` events (synthetic notes). Every id is a UUIDv5 of the tenant and the key: the same key again creates
   nothing and returns the same ids; after an erase it creates the traveller again.
 - Refused (a result with `attention: true`, nothing written): `prod_refused` (`ENVIRONMENT` prod / production),
+  `environment_refused` (`ENVIRONMENT` unset or any value other than dev, test, local),
   `aa_hosted_refused` (the AA-hosted tenant), `pilot_refused`, `not_synthetic`, `tenant_markers_unknown` (CIS markers
   as above).
 - Result: `tenant_id`, `customer_id`, `session_id`, `trip_id` and `created` per table. Then run `tp_traveller_erase`

@@ -108,7 +108,7 @@
 - **`tp_synthetic_traveller_seed`** (AA-1443, `backend/jobs/synthetic_traveller_seed.py`): the Dev drill's subject. An
   operator `enqueue` with `tenant_id` | `tenant_slug` and `seed_key` writes one invented traveller (customer, session,
   draft trip, two `add_day` events; synthetic values, ids = UUIDv5 of tenant and key, so idempotent) of a tenant CIS
-  marks synthetic; refused in prod, for the AA-hosted tenant, the pilot, a tenant not marked synthetic or without a
+  marks synthetic; runs only where `ENVIRONMENT` is dev, test or local (allowlist), refused for the AA-hosted tenant, the pilot, a tenant not marked synthetic or without a
   readable marker. Ids and counts only in the result.
 - **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than 90 days
   get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus

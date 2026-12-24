@@ -221,6 +221,10 @@ def test_seed_resolves_a_slug():
 @pytest.mark.parametrize(("conn", "tenant_id", "environ", "code"), [
     (_Conn(), SYNTH, {"ENVIRONMENT": "prod"}, "prod_refused"),
     (_Conn(), SYNTH, {"ENVIRONMENT": " Production "}, "prod_refused"),
+    (_Conn(), SYNTH, {}, "environment_refused"),
+    (_Conn(), SYNTH, {"ENVIRONMENT": "  "}, "environment_refused"),
+    (_Conn(), SYNTH, {"ENVIRONMENT": "prd"}, "environment_refused"),
+    (_Conn(), SYNTH, {"ENVIRONMENT": "staging"}, "environment_refused"),
     (_Conn(), config.DEMO_TENANT_ID, DEV, "aa_hosted_refused"),
     (_Conn(), PILOT, DEV, "pilot_refused"),
     (_Conn(), REAL, DEV, "not_synthetic"),
@@ -236,6 +240,19 @@ def test_seed_refusals_write_nothing(conn, tenant_id, environ, code):
 def test_seed_refuses_an_unexpected_statement_status():
     with pytest.raises(RuntimeError, match="unexpected statement status"):
         seed._inserted("UPDATE 1")
+
+
+@pytest.mark.parametrize("name", ["dev", " Dev ", "test", "local"])
+def test_seed_runs_in_an_allowed_environment(name):
+    result = _run(_Conn(), {"tenant_id": SYNTH, "seed_key": "drill"}, {"ENVIRONMENT": name})
+    assert result["status"] == "ok"
+
+
+def test_seed_refuses_without_an_environment(monkeypatch):
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    result = asyncio.run(seed.run(_Pool(_Conn()), Job(id="j", kind=seed.KIND,
+                                                       payload={"tenant_id": SYNTH, "seed_key": "drill"})))
+    assert result["error_code"] == "environment_refused"
 
 
 def test_seed_reads_the_process_environment(monkeypatch):

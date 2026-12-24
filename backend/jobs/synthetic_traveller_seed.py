@@ -19,8 +19,9 @@ contact consent), one ``tripplanner.sessions`` row of the tenant linked to it (n
 ``tripplanner.trip_drafts`` row (status draft, empty itinerary) and two ``tripplanner.trip_events`` rows of that trip
 (``add_day`` free days with a synthetic note), all with the tenant's id.
 
-**Guards (fail closed; a refusal is a result with ``attention: true``, never a change).** Never in prod
-(``ENVIRONMENT`` prod or production: ``prod_refused``); never the AA-hosted tenant (``aa_hosted_refused``); and only a
+**Guards (fail closed; a refusal is a result with ``attention: true``, never a change).** Only where ``ENVIRONMENT``
+is dev, test or local (an allowlist, as ``outbox_redact.override_gate``): prod or production is ``prod_refused``, an
+unset or any other value ``environment_refused``; never the AA-hosted tenant (``aa_hosted_refused``); and only a
 tenant CIS marks synthetic (:func:`backend.jobs.tenant_target.markers`): the pilot is ``pilot_refused``, a tenant not
 marked synthetic ``not_synthetic``, no readable marker ``tenant_markers_unknown``.
 
@@ -45,6 +46,8 @@ from backend.shared import observability, tenant
 KIND = "tp_synthetic_traveller_seed"
 MAX_ATTEMPTS = 1  # technical-constant: job runner mechanics (an operator drill step, one attempt)
 PROD_ENVIRONMENTS = frozenset({"prod", "production"})
+# The seed writes rows, so it runs only in a named non-prod environment (allowlist: an unset or misspelt value refuses).
+SEED_ENVIRONMENTS = frozenset({"dev", "test", "local"})
 PAYLOAD_KEYS = frozenset({"tenant_id", "tenant_slug", "seed_key"})
 SEED_KEY_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 # The namespace of this kind's ids (a fixed UUIDv5 of the kind name): ids depend on the tenant and the key only.
@@ -79,8 +82,12 @@ class Refused(Exception):
         self.code = code
 
 
-def is_prod(environ: Environ) -> bool:
-    return (environ.get("ENVIRONMENT") or "").strip().lower() in PROD_ENVIRONMENTS
+def environment_refusal(environ: Environ) -> Optional[str]:
+    """None when this process may seed; otherwise the refusal code. Reads the raw environ with no default."""
+    env = (environ.get("ENVIRONMENT") or "").strip().lower()
+    if env in SEED_ENVIRONMENTS:
+        return None
+    return "prod_refused" if env in PROD_ENVIRONMENTS else "environment_refused"
 
 
 def validate_payload(payload: Any) -> dict[str, Any]:
@@ -102,8 +109,9 @@ def ids(tenant_id: str, seed_key: str) -> dict[str, str]:
 
 
 async def guard(conn: Any, tenant_id: str, *, environ: Environ) -> None:
-    if is_prod(environ):
-        raise Refused("prod_refused")
+    refusal = environment_refusal(environ)
+    if refusal:
+        raise Refused(refusal)
     if config.is_aa_hosted(tenant_id):
         raise Refused("aa_hosted_refused")
     marks = await tenant_target.markers(conn, tenant_id)
