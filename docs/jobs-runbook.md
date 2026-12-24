@@ -186,13 +186,19 @@ and root `docs/ops/runbooks/customer-data-erase.md`), by traveller (`customer_id
 (`trip_ids`), with the ids of the runbook's section 2 lookup. Operator runs only (no schedule), one attempt.
 
 - DRY RUN (default): rows and digest per table and a `plan_hash`; nothing changed.
-- Apply (`"dry_run": false, "expect_plan": "<plan_hash>"`): needs a succeeded DRY RUN job of this kind with exactly
+- The trip set is fixed once: the given trip ids plus every trip of the subject's sessions, read before any write and
+  bound into the plan hash (the result lists it as `trips_resolved`; pass those ids as `trip_ids` to a later verify,
+  since the sessions that led to them are gone after the apply).
+- Apply (`"dry_run": false, "expect_plan": "<plan_hash>"`): needs the deployment's erasure apply switch
+  `TENANT_ERASE_APPLY_ENABLED=true` (`apply_disabled`; the Terraform switch of `tp_tenant_erase`, default off: open it
+  for the approved run, close it after), a succeeded DRY RUN job of this kind with exactly
   that hash (`dry_run_missing`), recomputes the plan in one transaction (`plan_changed` when it moved) and deletes the
   events and drafts of the trips and sessions, the sessions of the customers and accounts and the customers no other
   session links; rebuilds the outbox payload of the trips (ids only, `redacted_at` set, the row kept) and replaces a
   traveller account's `sub` with `erased:<account id>`. Each statement must touch exactly its planned rows. Outside
-  prod it refuses rows of the pilot tenant (`pilot_refused`) and runs only when a CIS view names the pilot
-  (`tenant_markers_unknown`). A trip-only run keeps the session and the customer.
+  prod it touches only rows of tenants CIS marks synthetic: it refuses rows of the pilot tenant (`pilot_refused`), a
+  tenant not marked synthetic or a subject with no tenant row (`not_synthetic`), and a row without a tenant, a tenant
+  no CIS view marks or no readable marker view (`tenant_markers_unknown`). A trip-only run keeps the session and the customer.
 - Verify (`"verify": true`): no row of the subject left (`census_not_zero` otherwise).
 - The job row is the run record (payload = ids, result = mode, status, plan hash, rows before and after per table).
   A refusal is a result with `attention: true`, never a change.

@@ -33,11 +33,18 @@ before the apply).
     {..., "dry_run": false, "expect_plan": "<plan_hash of the DRY RUN>"}                   # apply
     {..., "verify": true}                                                                  # verification
 
-**Guards (fail closed).** An apply needs a succeeded DRY RUN job of this kind whose result carries exactly that plan
-hash (``dry_run_missing``) and a recomputed plan with the same hash (``plan_changed``); each statement must touch
-exactly its planned rows (else the transaction rolls back and the job fails). Outside ``ENVIRONMENT=prod`` an apply
-refuses a subject with a row of the pilot tenant (``pilot_refused``), or when no CIS view says which tenant is the
-pilot (``tenant_markers_unknown``). A refusal is a result (``status: refused``, ``attention: true``), never a change.
+**The trip set is fixed once** (``resolve``, before the plan and inside the apply's transaction): the given trip ids
+plus every trip of the subject's sessions, read before any write and bound into the plan hash. Every statement reads
+that concrete set, so deleting the events and drafts never shrinks what the outbox step matches.
+
+**Guards (fail closed).** An apply needs the deployment's erasure apply switch ``TENANT_ERASE_APPLY_ENABLED=true``
+(Terraform, default off, shared with ``tp_tenant_erase``; ``apply_disabled``), a succeeded DRY RUN job of this kind
+whose result carries exactly that plan hash (``dry_run_missing``) and a recomputed plan with the same hash
+(``plan_changed``); each statement must touch exactly its planned rows (else the transaction rolls back and the job
+fails). Outside ``ENVIRONMENT=prod`` an apply touches only rows of tenants CIS marks synthetic: it refuses a row of the
+pilot tenant (``pilot_refused``), a tenant not marked synthetic or a subject with no tenant row (``not_synthetic``),
+and a row without a tenant, a tenant no CIS view marks, or no readable marker view (``tenant_markers_unknown``). A
+refusal is a result (``status: refused``, ``attention: true``), never a change.
 
 **The run record** is the job row itself (``tripplanner.job``: payload = the subject's ids, result = mode, status,
 plan hash, rows per table before and after); TripPlanner has no audit table. Ids, codes, counts and hashes only
@@ -66,27 +73,32 @@ PROD_ENVIRONMENTS = frozenset({"prod", "production"})
 ID_KEYS = ("customer_ids", "account_ids", "trip_ids")
 PAYLOAD_KEYS = frozenset({*ID_KEYS, "dry_run", "expect_plan", "verify"})
 PLAN_RE = re.compile(r"^[0-9a-f]{64}$")
+APPLY_FLAG = "TENANT_ERASE_APPLY_ENABLED"  # the deployment's erasure apply switch (Terraform, default off; tenant_erase)
 
 Environ = Mapping[str, str]
 
 # Every statement reads the subject from one row: $1 customers, $2 accounts, $3 trips.
 SUBJECT = "(SELECT $1::uuid[] AS customers, $2::uuid[] AS accounts, $3::uuid[] AS trips) p"
 SESSIONS = "SELECT s.id FROM tripplanner.sessions s WHERE s.customer_id = ANY (p.customers) OR s.account_id = ANY (p.accounts)"
-TRIPS = (
-    "SELECT unnest(p.trips) UNION SELECT e.trip_id FROM tripplanner.trip_events e"
-    f" WHERE e.session_id IN ({SESSIONS}) UNION SELECT d.id FROM tripplanner.trip_drafts d"
-    f" WHERE d.session_id IN ({SESSIONS})"
+# The trips are fixed once, before the first write (``resolve``): the given trip ids plus every trip of the subject's
+# sessions (their events and drafts). Every statement then reads that concrete set from ``p.trips``, so deleting the
+# events and drafts never shrinks the set the outbox step matches (an outbox row matched only by its trip).
+RESOLVE_TRIPS_SQL = (
+    f"SELECT coalesce(array_agg(x.t::text ORDER BY x.t), '{{}}') FROM {SUBJECT}, LATERAL (SELECT unnest(p.trips) AS t"
+    f" UNION SELECT e.trip_id FROM tripplanner.trip_events e WHERE e.session_id IN ({SESSIONS})"
+    f" UNION SELECT d.id FROM tripplanner.trip_drafts d WHERE d.session_id IN ({SESSIONS})) x"
+    " WHERE x.t IS NOT NULL"
 )
 ERASED_SUB = "'erased:' || id::text"
+OUTBOX_WHERE = ("redacted_at IS NULL AND (aggregate_id = ANY (p.trips)"
+                " OR payload -> 'customer' ->> 'customer_id' = ANY (p.customers::text[]))")
 
 # (table, action, where, version column, statement). Order = the foreign keys: events and drafts, the outbox, then
 # the sessions, the customers and the traveller accounts.
 STEPS: tuple[tuple[str, str, str, Optional[str]], ...] = (
-    ("tripplanner.trip_events", "delete", f"trip_id IN ({TRIPS}) OR session_id IN ({SESSIONS})", None),
-    ("tripplanner.trip_drafts", "delete", f"id IN ({TRIPS}) OR session_id IN ({SESSIONS})", "updated_at"),
-    ("tripplanner.outbox", "redact",
-     f"redacted_at IS NULL AND (aggregate_id IN ({TRIPS})"
-     " OR payload -> 'customer' ->> 'customer_id' = ANY (p.customers::text[]))", None),
+    ("tripplanner.trip_events", "delete", f"trip_id = ANY (p.trips) OR session_id IN ({SESSIONS})", None),
+    ("tripplanner.trip_drafts", "delete", f"id = ANY (p.trips) OR session_id IN ({SESSIONS})", "updated_at"),
+    ("tripplanner.outbox", "redact", OUTBOX_WHERE, None),
     ("tripplanner.sessions", "delete", "customer_id = ANY (p.customers) OR account_id = ANY (p.accounts)", None),
     ("tripplanner.customers", "delete",
      "id = ANY (p.customers) AND NOT EXISTS (SELECT 1 FROM tripplanner.sessions s WHERE s.customer_id = customers.id"
@@ -94,17 +106,17 @@ STEPS: tuple[tuple[str, str, str, Optional[str]], ...] = (
     ("tripplanner.traveller_accounts", "anonymise", f"id = ANY (p.accounts) AND sub <> {ERASED_SUB}", None),
 )  # fmt: skip
 
-TENANTS_SQL = (
-    f"SELECT DISTINCT tenant_id::text AS tenant_id FROM (SELECT s.tenant_id FROM tripplanner.sessions s, {SUBJECT}"
-    f" WHERE s.id IN ({SESSIONS}) UNION SELECT e.tenant_id FROM tripplanner.trip_events e, {SUBJECT}"
-    f" WHERE e.trip_id IN ({TRIPS}) UNION SELECT d.tenant_id FROM tripplanner.trip_drafts d, {SUBJECT}"
-    f" WHERE d.id IN ({TRIPS})) t"
+# The tenants of every row an apply touches (the four tables with a tenant column; customers and traveller accounts
+# have none). A NULL tenant (tp-025 shadow column) comes back as NULL: the guard refuses it.
+TENANTS_SQL = " UNION ".join(
+    f"SELECT DISTINCT tenant_id::text AS tenant_id FROM {table}, {SUBJECT} WHERE {where}"
+    for table, _action, where, _version in STEPS if table != "tripplanner.customers"
+    and table != "tripplanner.traveller_accounts"
 )
 OUTBOX_ROWS_SQL = (
-    f"SELECT o.id, o.event, o.payload::text AS payload FROM tripplanner.outbox o, {SUBJECT}"
-    " WHERE o.redacted_at IS NULL AND (o.aggregate_id IN ({trips})"
-    " OR o.payload -> 'customer' ->> 'customer_id' = ANY (p.customers::text[])) ORDER BY o.id FOR UPDATE OF o"
-).replace("{trips}", TRIPS)
+    "SELECT outbox.id, outbox.event, outbox.payload::text AS payload"
+    f" FROM tripplanner.outbox, {SUBJECT} WHERE {OUTBOX_WHERE} ORDER BY outbox.id FOR UPDATE OF outbox"
+)
 OUTBOX_REDACT_SQL = """
     UPDATE tripplanner.outbox o SET payload = u.payload::jsonb, redacted_at = now()
       FROM unnest($1::bigint[], $2::text[]) AS u(id, payload)
@@ -155,7 +167,16 @@ def validate_payload(payload: Any) -> dict[str, Any]:
 
 
 def _args(subject: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
-    return subject["customer_ids"], subject["account_ids"], subject["trip_ids"]
+    """$1 customers, $2 accounts, $3 trips: the resolved trip set once ``resolve`` ran, else the given trip ids."""
+    return subject["customer_ids"], subject["account_ids"], subject.get("trips", subject["trip_ids"])
+
+
+async def resolve(conn: Any, subject: dict[str, Any]) -> dict[str, Any]:
+    """The subject with its trip set fixed (``trips``): the given trip ids plus every trip of its sessions. Read once
+    before the plan, so every statement of the apply works on the same trips the DRY RUN counted."""
+    given = {key: subject[key] for key in ID_KEYS}
+    trips = await conn.fetchval(RESOLVE_TRIPS_SQL, *_args(given))
+    return {**subject, "trips": sorted(str(t) for t in trips or [])}
 
 
 def digest_sql(table: str, where: str, version: Optional[str]) -> str:
@@ -175,7 +196,8 @@ def statement(table: str, action: str, where: str) -> str:
 
 
 def plan_hash(subject: dict[str, Any], tables: list[dict[str, Any]]) -> str:
-    head = "|".join([CONTRACT, *(",".join(subject[key]) for key in ID_KEYS)])
+    """sha256 of '<contract>|<customers>|<accounts>|<trip ids given>|<trips resolved>' and the sorted table lines."""
+    head = "|".join([CONTRACT, *(",".join(subject[key]) for key in ID_KEYS), ",".join(subject.get("trips", []))])
     lines = sorted(f"{t['table']}|{t['action']}|{t['rows']}|{t['digest'] or ''}" for t in tables)
     return hashlib.sha256("\n".join([head, *lines]).encode()).hexdigest()
 
@@ -223,21 +245,42 @@ def is_prod(environ: Environ) -> bool:
     return (environ.get("ENVIRONMENT") or "").strip().lower() in PROD_ENVIRONMENTS
 
 
+def apply_enabled(environ: Environ) -> bool:
+    """The erasure apply switch of this deployment (Terraform, default off), shared with ``tp_tenant_erase``."""
+    return (environ.get(APPLY_FLAG) or "").strip().lower() == "true"
+
+
 async def guard(conn: Any, subject: dict[str, Any], *, prod: bool) -> None:
-    """Outside prod an apply never touches the pilot tenant's rows, nor runs without knowing which tenant it is."""
+    """Outside prod an apply touches only rows of tenants CIS marks synthetic (never the pilot), and refuses when it
+    cannot tell: a row without a tenant, a tenant no CIS view marks, or a subject with no tenant row at all."""
     if prod:
         return
     sources, pilots = await tenant_target.pilot_tenants(conn)
     if sources is None:
         raise Refused("tenant_markers_unknown")
-    found = {tenant.canonical(r["tenant_id"]) for r in await conn.fetch(TENANTS_SQL, *_args(subject))}
+    rows = [r["tenant_id"] for r in await conn.fetch(TENANTS_SQL, *_args(subject))]
+    if any(t is None for t in rows):
+        raise Refused("tenant_markers_unknown")
+    found = {tenant.canonical(t) for t in rows}
     if found & set(pilots):
         raise Refused("pilot_refused")
+    if not found:
+        raise Refused("not_synthetic")
+    for tenant_id in sorted(found):
+        marks = await tenant_target.markers(conn, tenant_id)
+        if marks is None:
+            raise Refused("tenant_markers_unknown")
+        if marks.is_pilot:
+            raise Refused("pilot_refused")
+        if not marks.is_synthetic:
+            raise Refused("not_synthetic")
 
 
-async def _apply(conn: Any, subject: dict[str, Any], expect: str) -> dict[str, Any]:
+async def _apply(conn: Any, subject: dict[str, Any], expect: str, *, prod: bool) -> dict[str, Any]:
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", KIND)
+        subject = await resolve(conn, subject)
+        await guard(conn, subject, prod=prod)
         if await conn.fetchval(DRY_RUN_SQL, KIND, expect) is None:
             raise Refused("dry_run_missing")
         planned = await plan(conn, subject)
@@ -253,7 +296,7 @@ async def _apply(conn: Any, subject: dict[str, Any], expect: str) -> dict[str, A
         left = {t["table"]: t["rows"] for t in (await plan(conn, subject))["tables"]}
         if any(left.values()):
             raise RuntimeError("rows of the subject are left after the apply")
-    return {"plan_hash": expect, "rows": planned["rows"],
+    return {"plan_hash": expect, "rows": planned["rows"], "trips_resolved": subject["trips"],
             "tables": [{**t, "rows_after": left[t["table"]]} for t in counts(planned["tables"])]}
 
 
@@ -265,17 +308,21 @@ async def run(pool: Any, job: Job, *, environ: Optional[Environ] = None) -> dict
     async with pool.acquire() as conn, tenant.system_scope(conn, op=KIND):
         try:
             if mode == "dry_run":
+                subject = await resolve(conn, subject)
                 planned = await plan(conn, subject)
                 result = {"mode": mode, "status": "ok", **ids, "plan_hash": planned["plan_hash"],
-                          "rows": planned["rows"], "tables": counts(planned["tables"])}
+                          "rows": planned["rows"], "trips_resolved": subject["trips"],
+                          "tables": counts(planned["tables"])}
             elif mode == "verify":
-                planned = await plan(conn, subject)
+                planned = await plan(conn, await resolve(conn, subject))
                 if planned["rows"]:
                     raise Refused("census_not_zero")
                 result = {"mode": mode, "status": "ok", **ids, "rows_left": 0, "tables": counts(planned["tables"])}
             else:
-                await guard(conn, subject, prod=is_prod(env))
-                result = {"mode": mode, "status": "ok", **ids, **await _apply(conn, subject, subject["expect_plan"])}
+                if not apply_enabled(env):
+                    raise Refused("apply_disabled")
+                result = {"mode": mode, "status": "ok", **ids,
+                          **await _apply(conn, subject, subject["expect_plan"], prod=is_prod(env))}
         except Refused as refused:
             result = {"mode": mode, "status": "refused", "error_code": refused.code, **ids, "attention": True}
     observability.emit("traveller_erase", job_id=job.id, mode=mode, status=result["status"],

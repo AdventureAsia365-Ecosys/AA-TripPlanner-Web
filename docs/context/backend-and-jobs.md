@@ -100,7 +100,9 @@
   erasure by `customer_ids` / `account_ids` / `trip_ids` (operator `enqueue`, DRY RUN by default, then an apply with the
   DRY RUN's `expect_plan`, then `verify`). Deletes the trips' events and drafts, the sessions and the customers no other
   session links; rebuilds the trips' outbox payloads (ids only, row kept); replaces a traveller account's `sub` with
-  `erased:<id>`. Outside prod it refuses the pilot tenant's rows. The job row is the run record (`docs/jobs-runbook.md`).
+  `erased:<id>`. The trip set is fixed once before the first write. An apply needs the deployment's erasure apply
+  switch `TENANT_ERASE_APPLY_ENABLED` (shared with `tp_tenant_erase`, default off); outside prod it touches only rows
+  of tenants CIS marks synthetic (never the pilot). The job row is the run record (`docs/jobs-runbook.md`).
 - **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than 90 days
   get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus
   `customer.identity`): name, email, phone, identity and custom day notes nulled, unknown keys dropped; `redacted_at`

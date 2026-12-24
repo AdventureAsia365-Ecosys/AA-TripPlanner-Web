@@ -18,6 +18,9 @@ from backend.jobs.runner import PermanentError
 CUSTOMER = "e1443000-0000-4000-8000-000000000c11"
 TRIP = "e1443000-0000-4000-8000-000000000711"
 PILOT = "e1443000-0000-4000-8000-0000000000f1"
+SYNTH = "e1443000-0000-4000-8000-0000000000e1"
+REAL = "e1443000-0000-4000-8000-0000000000a1"
+ON = {"TENANT_ERASE_APPLY_ENABLED": "true"}
 DIGEST = "d" * 32
 
 
@@ -33,8 +36,9 @@ class _Conn:
     """Answers the plan reads with ``rows`` (0 once the apply ran), UPDATE / DELETE with their planned count (or
     ``touch``), the DRY RUN lookup with ``dry_run``, the tenant reads with ``tenants``."""
 
-    def __init__(self, *, rows=1, dry_run="job-1", tenants=(), touch=None):
+    def __init__(self, *, rows=1, dry_run="job-1", tenants=(SYNTH,), touch=None, trips=(TRIP,)):
         self.rows, self.dry_run, self.tenants, self.touch = rows, dry_run, list(tenants), touch
+        self.trips = list(trips)
         self.applied = False
         self.calls: list[str] = []
 
@@ -48,6 +52,8 @@ class _Conn:
 
     async def fetchval(self, sql, *args):
         self.calls.append(sql)
+        if sql == te.RESOLVE_TRIPS_SQL:
+            return self.trips
         assert sql == te.DRY_RUN_SQL, sql
         return self.dry_run
 
@@ -89,15 +95,22 @@ def _no_scope(monkeypatch):
     monkeypatch.setattr(te.tenant, "system_scope", scope)
 
 
-def _markers(monkeypatch, sources=("catalog.v_tenant_account_v1",), pilots=()):
+def _markers(monkeypatch, sources=("catalog.v_tenant_account_v1",), pilots=(), synthetic=(SYNTH,), unmarked=()):
     async def pilot_tenants(conn):
         return (list(sources) if sources is not None else None), list(pilots)
 
+    async def markers(conn, tenant_id):
+        if tenant_id in unmarked:
+            return None
+        return te.tenant_target.Markers(tenant_id in pilots, tenant_id in synthetic, "catalog.v_tenant_account_v1")
+
     monkeypatch.setattr(te.tenant_target, "pilot_tenants", pilot_tenants)
+    monkeypatch.setattr(te.tenant_target, "markers", markers)
 
 
 def _run(conn, payload, environ=None):
-    return asyncio.run(te.run(_Pool(conn), Job(id="j", kind=te.KIND, payload=payload), environ=environ or {}))
+    env = ON if environ is None else environ
+    return asyncio.run(te.run(_Pool(conn), Job(id="j", kind=te.KIND, payload=payload), environ=env))
 
 
 @pytest.mark.parametrize(("payload", "message"), [
@@ -127,9 +140,12 @@ def test_plan_hash_binds_the_subject_and_ignores_order():
     t = [{"table": "a", "action": "delete", "rows": 1, "digest": DIGEST}, {"table": "b", "action": "redact",
                                                                            "rows": 0, "digest": DIGEST}]
     lines = sorted(f"{x['table']}|{x['action']}|{x['rows']}|{x['digest']}" for x in t)
-    expected = hashlib.sha256("\n".join([f"{te.CONTRACT}|{CUSTOMER}||", *lines]).encode()).hexdigest()
-    assert te.plan_hash(subject, t) == expected == te.plan_hash(subject, list(reversed(t)))
+    expected = hashlib.sha256("\n".join([f"{te.CONTRACT}|{CUSTOMER}|||{TRIP}", *lines]).encode()).hexdigest()
+    resolved = {**subject, "trips": [TRIP]}
+    assert te.plan_hash(resolved, t) == expected == te.plan_hash(resolved, list(reversed(t)))
     assert te.plan_hash(te.validate_payload({"trip_ids": [CUSTOMER]}), t) != expected
+    # the resolved trip set is bound into the hash: a session trip that appears or goes changes the plan
+    assert te.plan_hash({**subject, "trips": []}, t) != expected
 
 
 def test_statements_follow_the_foreign_keys_and_read_the_subject_row():
@@ -174,10 +190,18 @@ def test_apply_runs_the_planned_statements_and_records_before_after(monkeypatch)
 
 
 @pytest.mark.parametrize(("conn", "markers", "environ", "code"), [
-    (_Conn(dry_run=None), {}, {"ENVIRONMENT": "prod"}, "dry_run_missing"),
-    (_Conn(), {}, {"ENVIRONMENT": "prod"}, "plan_changed"),
-    (_Conn(), {"sources": None}, {}, "tenant_markers_unknown"),
-    (_Conn(tenants=[PILOT]), {"pilots": [PILOT]}, {}, "pilot_refused"),
+    (_Conn(), {}, {"ENVIRONMENT": "prod"}, "apply_disabled"),
+    (_Conn(), {}, {}, "apply_disabled"),
+    (_Conn(), {}, {"TENANT_ERASE_APPLY_ENABLED": "yes"}, "apply_disabled"),
+    (_Conn(dry_run=None), {}, {**ON, "ENVIRONMENT": "prod"}, "dry_run_missing"),
+    (_Conn(), {}, {**ON, "ENVIRONMENT": "prod"}, "plan_changed"),
+    (_Conn(), {"sources": None}, ON, "tenant_markers_unknown"),
+    (_Conn(tenants=[PILOT]), {"pilots": [PILOT]}, ON, "pilot_refused"),
+    (_Conn(tenants=[REAL]), {}, ON, "not_synthetic"),
+    (_Conn(tenants=[SYNTH, REAL]), {}, ON, "not_synthetic"),
+    (_Conn(tenants=[]), {}, ON, "not_synthetic"),
+    (_Conn(tenants=[SYNTH, None]), {}, ON, "tenant_markers_unknown"),
+    (_Conn(tenants=[REAL]), {"unmarked": [REAL]}, ON, "tenant_markers_unknown"),
 ])
 def test_apply_refusals_change_nothing(monkeypatch, conn, markers, environ, code):
     _markers(monkeypatch, **markers)
@@ -191,6 +215,27 @@ def test_apply_rolls_back_when_a_statement_touches_other_rows(monkeypatch):
     plan = _run(_Conn(), {"trip_ids": [TRIP]})["plan_hash"]
     with pytest.raises(RuntimeError, match="touched 3 rows, planned 1"):
         _run(_Conn(touch=3), {"trip_ids": [TRIP], "dry_run": False, "expect_plan": plan})
+
+
+def test_apply_switch_is_the_tenant_erasure_switch_of_the_deployment():
+    from backend.jobs import tenant_erase
+
+    assert te.APPLY_FLAG == tenant_erase.APPLY_FLAG
+    assert te.apply_enabled(ON) and te.apply_enabled({te.APPLY_FLAG: " TRUE "}) and not te.apply_enabled({})
+
+
+def test_trip_set_is_resolved_once_before_the_first_write(monkeypatch):
+    _markers(monkeypatch)
+    plan = _run(_Conn(), {"customer_ids": [CUSTOMER]})["plan_hash"]
+    conn = _Conn()
+    result = _run(conn, {"customer_ids": [CUSTOMER], "dry_run": False, "expect_plan": plan})
+    assert result["status"] == "ok" and result["trips_resolved"] == [TRIP]
+    writes = [i for i, c in enumerate(conn.calls) if c.split()[0] in ("DELETE", "UPDATE")]
+    resolves = [i for i, c in enumerate(conn.calls) if c == te.RESOLVE_TRIPS_SQL]
+    assert resolves == [resolves[0]] and resolves[0] < writes[0]
+    # every statement reads the fixed set ($3), never the session trips again
+    assert all("trip_events e WHERE" not in sql for _t, _a, sql, _v in te.STEPS)
+    assert "aggregate_id = ANY (p.trips)" in te.OUTBOX_ROWS_SQL
 
 
 def test_verify_ok_only_when_nothing_is_left():

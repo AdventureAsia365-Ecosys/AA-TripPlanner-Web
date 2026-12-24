@@ -7,10 +7,13 @@ LOCAL Postgres with pgvector). The database is the tp-031 replay with its invent
 account, a session in OTHER with a draft, two events and a hand-off outbox row) and a stand-in of the CIS account view
 ``catalog.v_tenant_account_v1`` (a table behind a view, SELECT to tripplanner).
 
-Checks: a DRY RUN counts the traveller's rows and changes nothing; an apply without that DRY RUN's hash, outside prod
-without a marker view, or touching the pilot tenant is refused and changes nothing; the apply deletes the events,
+Checks: a DRY RUN counts the traveller's rows and changes nothing; an apply with the switch off, without that DRY
+RUN's hash, outside prod without a marker view, touching the pilot tenant or a tenant not marked synthetic is refused
+and changes nothing; the apply deletes the events,
 drafts, session and customer, rebuilds the outbox payload (no name or e-mail, the row kept) and anonymises the account,
-while every other row stays; a verification then finds nothing; a trip-only run deletes the trip and keeps its session.
+while every other row stays; a verification then finds nothing; a trip-only run deletes the trip and keeps its session;
+a by-account run redacts a lead outbox row matched only through a session trip (the trip set is fixed before the
+events and drafts are deleted).
 """
 from __future__ import annotations
 
@@ -32,8 +35,9 @@ CUSTOMER = "e1443000-0000-4000-8000-000000000c01"
 ACCOUNT = "e1443000-0000-4000-8000-000000000a01"
 SESSION = "e1443000-0000-4000-8000-000000000501"
 TRIP = "e1443000-0000-4000-8000-000000000701"
-DEV = {"ENVIRONMENT": "dev"}
-PROD = {"ENVIRONMENT": "prod"}
+ON = {"TENANT_ERASE_APPLY_ENABLED": "true"}
+DEV = {"ENVIRONMENT": "dev", **ON}
+PROD = {"ENVIRONMENT": "prod", **ON}
 TABLES = ("sessions", "trip_drafts", "trip_events", "outbox", "customers", "traveller_accounts")
 ACCOUNT_STANDIN = """
 CREATE SCHEMA IF NOT EXISTS catalog;
@@ -102,10 +106,10 @@ async def env(db):
         await su.close()
 
 
-async def _markers(su, pilot: str | None) -> None:
+async def _markers(su, pilot: str | None, synthetic: bool = True) -> None:
     await su.execute(ACCOUNT_STANDIN)
     for t in (TARGET, OTHER):
-        await su.execute("INSERT INTO catalog.account_standin VALUES ($1::uuid, $2, true)", t, t == pilot)
+        await su.execute("INSERT INTO catalog.account_standin VALUES ($1::uuid, $2, $3)", t, t == pilot, synthetic)
 
 
 async def _enqueue(env, payload, monkeypatch, environ):
@@ -150,6 +154,9 @@ async def test_dry_run_apply_verify_erase_only_the_traveller(env, monkeypatch):
         "tripplanner.sessions": 1, "tripplanner.customers": 1, "tripplanner.traveller_accounts": 1}
     assert await _fingerprint(su) == before  # a DRY RUN changes nothing
 
+    off = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch,
+                         {"ENVIRONMENT": "prod"})
+    assert off["result"]["error_code"] == "apply_disabled"  # the deployment's erasure apply switch is off
     stale = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": "e" * 64}, monkeypatch, PROD)
     assert stale["result"]["error_code"] == "dry_run_missing"
     unknown = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
@@ -160,7 +167,12 @@ async def test_dry_run_apply_verify_erase_only_the_traveller(env, monkeypatch):
     assert pilot["result"]["attention"] is True
     assert await _fingerprint(su) == before
 
-    await su.execute("UPDATE catalog.account_standin SET is_pilot = false")
+    await su.execute("UPDATE catalog.account_standin SET is_pilot = false, is_synthetic = false")
+    real = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
+    assert real["result"]["error_code"] == "not_synthetic"  # outside prod only a synthetic tenant's rows
+    assert await _fingerprint(su) == before
+
+    await su.execute("UPDATE catalog.account_standin SET is_synthetic = true")
     done = await _enqueue(env, {**SUBJECT, "dry_run": False, "expect_plan": result["plan_hash"]}, monkeypatch, DEV)
     assert done["status"] == "succeeded" and done["result"]["status"] == "ok", done
     assert all(t["rows_after"] == 0 for t in done["result"]["tables"])
@@ -192,3 +204,32 @@ async def test_a_trip_only_run_keeps_the_session(env, monkeypatch):
     assert await su.fetchval("SELECT count(*) FROM tripplanner.trip_drafts WHERE id = $1::uuid", TRIP) == 0
     assert await su.fetchval("SELECT count(*) FROM tripplanner.sessions WHERE id = $1::uuid", SESSION) == 1
     assert await su.fetchval("SELECT count(*) FROM tripplanner.customers WHERE id = $1::uuid", CUSTOMER) == 1
+
+
+async def test_a_lead_row_of_a_session_trip_is_redacted_by_account(env, monkeypatch):
+    """The lead payload names no customer id, so only the trip matches it; an account-only run must still redact it
+    after deleting the trip's events and draft (the trip set is resolved before the first write)."""
+    su = env["su"]
+    lead = {"lead_id": "e1443000-0000-4000-8000-0000000001e1", "trip_id": TRIP,
+            "traveller": {"name": "Wren Abernathy", "email": "wren@example.test"}}
+    await su.execute("INSERT INTO tripplanner.outbox (event, schema_version, idempotency_key, aggregate_id, payload, "
+                     "tenant_id, delivery_channel) VALUES ('lead.submitted', 1, 'it-1443-lead', $1::uuid, $2::jsonb, $3::uuid, "
+                     "'crm')",
+                     TRIP, json.dumps(lead), OTHER)
+    await _markers(su, pilot=None)
+    subject = {"account_ids": [ACCOUNT]}
+    dry = await _enqueue(env, subject, monkeypatch, DEV)
+    assert dry["result"]["trips_resolved"] == [TRIP]
+    rows = {t["table"]: t["rows"] for t in dry["result"]["tables"]}
+    assert rows["tripplanner.outbox"] == 2 and rows["tripplanner.trip_events"] == 2 and rows["tripplanner.sessions"] == 1
+    done = await _enqueue(env, {**subject, "dry_run": False, "expect_plan": dry["result"]["plan_hash"]},
+                          monkeypatch, DEV)
+    assert done["status"] == "succeeded" and done["result"]["status"] == "ok", done
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.outbox WHERE aggregate_id = $1::uuid "
+                             "AND redacted_at IS NULL", TRIP) == 0
+    kept = json.loads(await su.fetchval("SELECT payload::text FROM tripplanner.outbox WHERE idempotency_key = "
+                                        "'it-1443-lead'"))
+    assert "traveller" not in kept and kept["redacted"] is True
+    # the customer was not given: it stays (an account-only run), its session is gone
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.customers WHERE id = $1::uuid", CUSTOMER) == 1
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.sessions WHERE id = $1::uuid", SESSION) == 0
