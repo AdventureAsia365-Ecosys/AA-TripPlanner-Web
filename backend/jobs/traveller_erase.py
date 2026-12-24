@@ -60,7 +60,7 @@ from backend.jobs.runner import PermanentError
 from backend.shared import observability, tenant
 
 KIND = "tp_traveller_erase"
-MAX_ATTEMPTS = 1          # an apply keeps no checkpoint: one attempt, a refusal is a result
+MAX_ATTEMPTS = 1  # technical-constant: job runner mechanics (an apply keeps no checkpoint: one attempt)
 CONTRACT = "tripplanner.traveller_erase.v1"
 PROD_ENVIRONMENTS = frozenset({"prod", "production"})
 ID_KEYS = ("customer_ids", "account_ids", "trip_ids")
