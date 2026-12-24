@@ -43,6 +43,10 @@ exists; by ``enqueue``: an operator drill), ``tp_tenant_backup`` (daily: the ten
 ``no_feed`` until a marker view is readable; by ``enqueue``: one tenant) and ``tp_tenant_restore_drill`` (by
 ``enqueue`` / op ``restore_drill``).
 
+AA-1443 (GL-28): ``tp_traveller_erase`` (by ``enqueue``: one traveller, DRY RUN first) and
+``tp_synthetic_traveller_seed`` (by ``enqueue``, never in prod: one invented traveller of a tenant CIS marks synthetic,
+the subject of the Dev erasure drill).
+
 Every answer is ids, statuses and counts only (DM-6.3); the log lines are ``job_*`` / ``jobs_*`` events.
 """
 from __future__ import annotations
@@ -59,6 +63,7 @@ from backend.jobs import (
     queue,
     rate_counter_purge,
     runner,
+    synthetic_traveller_seed,
     tenant_backup,
     tenant_erase,
     tenant_restore_drill,
@@ -75,6 +80,7 @@ HANDLERS: dict[str, runner.Handler] = {
     tenant_backup.KIND: tenant_backup.run,  # AA-1093: one tenant's rows to the gold bucket (exports/, 7 days)
     tenant_restore_drill.KIND: tenant_restore_drill.run,  # AA-1093: a backup into pg_temp, compared, rolled back
     traveller_erase.KIND: traveller_erase.run,  # AA-1443: one traveller's erasure (operator enqueue, DRY RUN first)
+    synthetic_traveller_seed.KIND: synthetic_traveller_seed.run,  # AA-1443: a synthetic traveller for the Dev drill
 }
 # Kinds the daily tick queues: kind -> (payload, max_attempts, idempotency key of a UTC day).
 DAILY: dict[str, tuple[dict[str, Any], int, Callable[[date], str]]] = {
@@ -92,7 +98,8 @@ MAX_ATTEMPTS: dict[str, int] = {outbox_redact.KIND: outbox_redact.MAX_ATTEMPTS,
                                 tenant_erase.KIND: tenant_erase.MAX_ATTEMPTS,
                                 tenant_backup.KIND: tenant_backup.MAX_ATTEMPTS,
                                 tenant_restore_drill.KIND: tenant_restore_drill.MAX_ATTEMPTS,
-                                traveller_erase.KIND: traveller_erase.MAX_ATTEMPTS}
+                                traveller_erase.KIND: traveller_erase.MAX_ATTEMPTS,
+                                synthetic_traveller_seed.KIND: synthetic_traveller_seed.MAX_ATTEMPTS}
 SCHEDULER = "scheduler:tp-jobs-daily"
 FEED_SCHEDULER = "scheduler:tp-erasure-feed"
 FEED_SOURCE = "aa-1093-erasure-feed"    # the "source" of the erasure feed schedule's event (AA-CIS-Infra)

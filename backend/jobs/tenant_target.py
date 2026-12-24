@@ -9,8 +9,12 @@
        every app; CIS lane of AA-1093) when it has ``is_pilot`` and ``is_synthetic``: the pilot when any row says so,
        synthetic only when every row says so;
     2. ``catalog.v_tenant_account_v1`` (CIS 401 ``is_synthetic``; today granted to booking only) when this role may
-       read it.
-  None when neither answers: an erasure apply then refuses (``tenant_markers_unknown``, plan decision D8), a DRY RUN
+       read it;
+    3. ``catalog.v_tenant_tripplanner_v1`` (the view this role already reads; ``is_pilot`` since CIS 560,
+       ``is_synthetic`` since the AA-1443 CIS migration, contract tenant.entitlements.v1 1.15): one row per tenant with
+       a TripPlanner subscription, so an ordinary synthetic tenant without an erasure request has its markers here
+       (AA-1443: without it every traveller erase apply outside prod was refused ``tenant_markers_unknown``).
+  None when none answers: an erasure apply then refuses (``tenant_markers_unknown``, plan decision D8), a DRY RUN
   and a backup go on (they delete nothing).
 * :func:`pilot_tenants` lists the tenants CIS marks ``is_pilot`` in every readable source of the two above and in
   ``catalog.v_tenant_tripplanner_v1`` (CIS 560; columns ``tenant_id`` + ``is_pilot``), for the daily pilot backup (D11).
@@ -29,6 +33,10 @@ FEED_VIEW = "catalog.v_tenant_erasure_v1"
 ACCOUNT_VIEW = "catalog.v_tenant_account_v1"
 SLUG_VIEW = "catalog.v_tenant_tripplanner_v1"
 MARKER_COLUMNS = ("is_pilot", "is_synthetic")
+# The marker sources in the order markers() asks them: the request view first (it speaks for a request), then the
+# account view, then TripPlanner's own tenant view (the one this role is granted). The names are constants, never a
+# value from a payload.
+MARKER_SOURCES = (FEED_VIEW, ACCOUNT_VIEW, SLUG_VIEW)
 
 # Readable columns of a relation, or none when it does not exist or this role may not SELECT it. to_regclass gives NULL
 # for a missing view, so the query never raises on a CIS migration that is not applied yet.
@@ -74,7 +82,7 @@ async def resolve(conn: Any, payload: dict[str, Any]) -> str:
 
 
 async def markers(conn: Any, tenant_id: str) -> Optional[Markers]:
-    for relation in (FEED_VIEW, ACCOUNT_VIEW):
+    for relation in MARKER_SOURCES:
         cols = await columns(conn, relation)
         if all(c in cols for c in (*MARKER_COLUMNS, "tenant_id")):
             row = await conn.fetchrow(

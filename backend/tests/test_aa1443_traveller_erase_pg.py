@@ -26,7 +26,7 @@ import pytest
 
 asyncpg = pytest.importorskip("asyncpg")
 
-from backend.jobs import handler, traveller_erase  # noqa: E402
+from backend.jobs import handler, synthetic_traveller_seed, traveller_erase  # noqa: E402
 
 MIGRATION_TESTS = Path(__file__).resolve().parents[2] / "migrations" / "tests"
 OTHER = "b8b8b8b8-0000-4000-8000-0000000000e2"      # the invented tenants of test_tp030_pg.py
@@ -233,3 +233,63 @@ async def test_a_lead_row_of_a_session_trip_is_redacted_by_account(env, monkeypa
     # the customer was not given: it stays (an account-only run), its session is gone
     assert await su.fetchval("SELECT count(*) FROM tripplanner.customers WHERE id = $1::uuid", CUSTOMER) == 1
     assert await su.fetchval("SELECT count(*) FROM tripplanner.sessions WHERE id = $1::uuid", SESSION) == 0
+
+
+# AA-1443 follow-up: the markers come from TripPlanner's own tenant view (CIS adds is_synthetic to it; the account view
+# is Booking's only), and the Dev drill's subject is made by tp_synthetic_traveller_seed.
+TP_VIEW_STANDIN = """
+CREATE SCHEMA IF NOT EXISTS catalog;
+CREATE TABLE catalog.tp_standin (tenant_id uuid, slug text, is_pilot boolean, is_synthetic boolean);
+CREATE VIEW catalog.v_tenant_tripplanner_v1 AS SELECT tenant_id, slug, is_pilot, is_synthetic FROM catalog.tp_standin;
+GRANT USAGE ON SCHEMA catalog TO tripplanner;
+GRANT SELECT ON catalog.v_tenant_tripplanner_v1 TO tripplanner;
+"""
+
+
+async def _serve(env, kind, payload, monkeypatch, environ):
+    monkeypatch.setattr(traveller_erase.os, "environ", environ)
+    monkeypatch.setattr(synthetic_traveller_seed.os, "environ", environ)
+    out = await handler.serve({"op": "enqueue", "kind": kind, "payload": payload},
+                              pool=env["pool"], worker="test-worker", time_left=lambda: 600.0)
+    assert len(out["jobs"]) == 1, out
+    return out["jobs"][0]
+
+
+async def test_seeded_traveller_of_a_synthetic_tenant_is_erased_through_the_tripplanner_view(env, monkeypatch):
+    su = env["su"]
+    await su.execute(TP_VIEW_STANDIN)
+    await su.execute("INSERT INTO catalog.tp_standin VALUES ($1::uuid, 'zz-target-synthetic', false, false), "
+                     "($2::uuid, 'zz-other-synthetic', false, true)", TARGET, OTHER)
+    seed_payload = {"tenant_slug": "zz-other-synthetic", "seed_key": "gl28-drill"}
+    refused = await _serve(env, synthetic_traveller_seed.KIND, {"tenant_id": TARGET, "seed_key": "gl28-drill"},
+                           monkeypatch, DEV)
+    assert refused["result"]["error_code"] == "not_synthetic"
+    in_prod = await _serve(env, synthetic_traveller_seed.KIND, seed_payload, monkeypatch, PROD)
+    assert in_prod["result"]["error_code"] == "prod_refused"
+
+    first = await _serve(env, synthetic_traveller_seed.KIND, seed_payload, monkeypatch, DEV)
+    made = first["result"]
+    assert first["status"] == "succeeded" and made["status"] == "ok", first
+    assert made["tenant_id"] == OTHER and sum(made["created"].values()) == 5
+    again = await _serve(env, synthetic_traveller_seed.KIND, seed_payload, monkeypatch, DEV)
+    assert again["result"]["customer_id"] == made["customer_id"] and not any(again["result"]["created"].values())
+    assert await su.fetchval("SELECT count(*) FROM tripplanner.trip_events WHERE trip_id = $1::uuid",
+                             made["trip_id"]) == 2
+    assert await su.fetchval("SELECT tenant_id::text FROM tripplanner.sessions WHERE id = $1::uuid",
+                             made["session_id"]) == OTHER
+
+    subject = {"customer_ids": [made["customer_id"]]}
+    dry = await _serve(env, traveller_erase.KIND, subject, monkeypatch, DEV)
+    rows = {t["table"]: t["rows"] for t in dry["result"]["tables"]}
+    assert rows["tripplanner.customers"] == 1 and rows["tripplanner.sessions"] == 1
+    assert rows["tripplanner.trip_drafts"] == 1 and rows["tripplanner.trip_events"] == 2
+    apply = {**subject, "dry_run": False, "expect_plan": dry["result"]["plan_hash"]}
+    await su.execute("UPDATE catalog.tp_standin SET is_pilot = true WHERE tenant_id = $1::uuid", OTHER)
+    pilot = await _serve(env, traveller_erase.KIND, apply, monkeypatch, DEV)
+    assert pilot["result"]["error_code"] == "pilot_refused"
+    await su.execute("UPDATE catalog.tp_standin SET is_pilot = false WHERE tenant_id = $1::uuid", OTHER)
+    done = await _serve(env, traveller_erase.KIND, apply, monkeypatch, DEV)
+    assert done["result"]["status"] == "ok", done
+    checked = await _serve(env, traveller_erase.KIND, {**subject, "trip_ids": done["result"]["trips_resolved"],
+                                                       "verify": True}, monkeypatch, DEV)
+    assert checked["result"]["status"] == "ok" and checked["result"]["rows_left"] == 0
