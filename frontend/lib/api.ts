@@ -37,7 +37,15 @@ function filterParams(f: BrowseFilters): string {
 }
 
 export function tileScope(filters: BrowseFilters): string {
-  return filterParams(filters);
+  // AA-1343: an agency's map holds its own countries only, so its tiles are never another page's.
+  return `${plannerTenant() ?? ""}|${filterParams(filters)}`;
+}
+
+// AA-1343: the map's reads name the page's agency, as the route finder's do (none on AA's planner).
+function mapParams(params: Record<string, string>, filters?: BrowseFilters): URLSearchParams {
+  const p = new URLSearchParams(filters ? filterParams(filters) : "");
+  for (const [k, v] of Object.entries(params)) p.set(k, v);
+  return withTenant(p, plannerTenant());
 }
 
 // AA-812 hotfix: throws on a non-2xx (e.g. 503 under Lambda throttling) so the tile loader does not
@@ -47,11 +55,7 @@ export async function fetchTile(
   filters: BrowseFilters,
   signal?: AbortSignal,
 ): Promise<DestinationPin[]> {
-  const qs = filterParams(filters);
-  const res = await fetch(
-    `/api/browse?resource=tiles&tile_id=${encodeURIComponent(tileId)}&${qs}`,
-    { signal },
-  );
+  const res = await fetch(`/api/browse?${mapParams({ resource: "tiles", tile_id: tileId }, filters)}`, { signal });
   if (!res.ok) throw new Error(`tile ${tileId}: HTTP ${res.status}`);
   const data = await res.json();
   return data.destinations ?? [];
@@ -174,7 +178,7 @@ export async function fetchByCountry(
   country: string,
 ): Promise<DestinationPin[]> {
   const res = await fetch(
-    `/api/browse?resource=by-country&country=${encodeURIComponent(country)}`,
+    `/api/browse?${mapParams({ resource: "by-country", country })}`,
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -191,10 +195,9 @@ export async function search(
   filters: BrowseFilters,
   lang: "en" | "vi" = "en",
 ): Promise<{ pins: DestinationPin[]; notice: AiNoticeKey | null }> {
-  const qs = filterParams(filters);
   // AA-1038 slice 3: a /{slug} planner names its tenant on search too (its AI budget), via tenantFetch.
   const res = await throughWafEdge(() => tenantFetch(
-    `${SEARCH_PATH}?q=${encodeURIComponent(q)}&lang=${lang}&${qs}`,
+    `${SEARCH_PATH}?${mapParams({ q, lang }, filters)}`,
   ));
   if (isWafChallenge(res)) return { pins: [], notice: "botCheck" };
   if (res.status === 429) return { pins: [], notice: limitNotice("search") };

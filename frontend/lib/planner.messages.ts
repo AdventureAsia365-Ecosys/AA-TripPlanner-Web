@@ -579,8 +579,44 @@ export const TOURS = defineMessages(
   },
 );
 
+// AA-1343: the start page of an agency's planner (components/AgencyStart.tsx).
+export const START = defineMessages(
+  {
+    lead: "Choose a tour to start from, then make it your own trip.",
+    fromMap: "Start from the map",
+    tours: "Our tours",
+    planThis: "Plan this trip",
+    details: "Tour details",
+    detailsOf: (tour: string) => `Tour details: ${tour}`,
+    from: (price: string) => `From ${price} per person`,
+    priceNote: (agency: string) => `Prices are indicative; your final price is in ${agency}'s quote.`,
+    noCountry: (agency: string, country: string) =>
+      `${agency} has no tours in ${country}. These are the tours it offers.`,
+    errorTitle: "We couldn't load the tours right now.",
+    emptyTitle: (agency: string) => `${agency} has no tours here yet`,
+    emptyBody: "Tell them where you would like to go and when, and they will plan it with you.",
+  },
+  {
+    lead: "Chọn một tour để bắt đầu, rồi chỉnh thành chuyến đi của riêng bạn.",
+    fromMap: "Bắt đầu từ bản đồ",
+    tours: "Tour của chúng tôi",
+    planThis: "Lên kế hoạch tour này",
+    details: "Chi tiết tour",
+    detailsOf: (tour: string) => `Chi tiết tour: ${tour}`,
+    from: (price: string) => `Từ ${price} mỗi người`,
+    priceNote: (agency: string) => `Giá chỉ để tham khảo; giá cuối cùng nằm trong báo giá của ${agency}.`,
+    noCountry: (agency: string, country: string) =>
+      `${agency} chưa có tour ở ${country}. Đây là các tour hiện có.`,
+    errorTitle: "Chúng tôi chưa tải được danh sách tour lúc này.",
+    emptyTitle: (agency: string) => `${agency} chưa có tour ở đây`,
+    emptyBody: "Hãy cho họ biết bạn muốn đi đâu và khi nào, họ sẽ cùng bạn lên kế hoạch.",
+  },
+);
+
 export const PREFILL = defineMessages(
   {
+    // AA-1343: a link to a tour the agency does not sell (or no longer sells)
+    notOffered: (agency: string) => `${agency} does not offer this tour. See its tours in the list, or plan your own trip.`,
     thisTour: "this tour",
     confirm: (tour: string, days: string) => `Add ${tour} (${days}) to your current trip?`,
     addItsRoute: "Add its route",
@@ -606,6 +642,7 @@ export const PREFILL = defineMessages(
     sharedError: "We couldn't add the shared trip. Open the shared link and try again.",
   },
   {
+    notOffered: (agency: string) => `${agency} không có tour này. Hãy xem danh sách tour, hoặc tự lên chuyến đi của bạn.`,
     thisTour: "tour này",
     confirm: (tour: string, days: string) => `Thêm ${tour} (${days}) vào chuyến đi hiện tại?`,
     addItsRoute: "Thêm tuyến",
@@ -642,7 +679,7 @@ export function plannerLang(locale: string | null | undefined): Lang {
 
 /** Every catalogue of the planner (the run-time key check of lib/plannerI18n.test.ts). */
 export const PLANNER_CATALOGS: Record<string, Messages<Catalog>> = {
-  PLANNER, TRIP, DAYS, LEAD, FILTERS, ROUTES, SHARE, POPUP, TOURS, PREFILL, ADDONS,
+  PLANNER, TRIP, DAYS, LEAD, FILTERS, ROUTES, SHARE, POPUP, TOURS, START, PREFILL, ADDONS,
 } as unknown as Record<string, Messages<Catalog>>;
 
 export { translator, type Lang, type Translator };

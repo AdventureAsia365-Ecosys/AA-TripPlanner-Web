@@ -24,6 +24,9 @@ const BRAND_RE = /adventure[\s\u00a0]+asia|adventure\.asia|\bAA AI\b/i;
 const AGENCY = { slug: "quillmere-voyages", name: "Quillmere Voyages", host: "trip.quillmere.example" };
 // AA-1186: a second invented agency whose planning chat is off (the server's plan_chat); the first has it on.
 const QUIET = { slug: "marrowfield-journeys", name: "Marrowfield Journeys" };
+// AA-1343: a third invented agency that publishes no tour: its planner opens on the request form.
+const BARE = { slug: "larkspur-trails", name: "Larkspur Trails" };
+const TOUR_TITLE = "Invented fern valley walk";
 const LEAKY_DETAIL = "Traceback: KeyError at /var/task/backend/browse/shapes.py:12";
 
 const tenant = (slug, name, kind, planChat = true) => ({
@@ -40,15 +43,34 @@ const tenant = (slug, name, kind, planChat = true) => ({
   },
 });
 
-// The browse API: the tenant lookups answer, everything else is a 404 (a page that needs more renders its own state).
+// AA-1343: GET /browse/tenant/{slug}/tours, the agency's own tours (one, or none for BARE).
+const tours = (some) => ({
+  total: some ? 1 : 0,
+  limit: 24,
+  offset: 0,
+  source: "tenant",
+  countries: some ? ["Laos"] : [],
+  tours: some
+    ? [{ source_id: "syn-1", tour_id: "0b6c3f1e-7d2a-4c59-9e1b-5a8f2d4c6e02", slug: "invented-fern-valley-walk", title: TOUR_TITLE,
+        country: "Laos", duration_days: 4, highlights: [], cover_url_small: null }]
+    : [],
+});
+
+const BROWSE = {
+  [`/browse/tenant/${AGENCY.slug}`]: tenant(AGENCY.slug, AGENCY.name, "agency"),
+  [`/browse/tenant-host/${AGENCY.host}`]: tenant(AGENCY.slug, AGENCY.name, "agency"),
+  [`/browse/tenant/${QUIET.slug}`]: tenant(QUIET.slug, QUIET.name, "agency", false),
+  [`/browse/tenant/${BARE.slug}`]: tenant(BARE.slug, BARE.name, "agency"),
+  [`/browse/tenant/${AGENCY.slug}/tours`]: tours(true),
+  [`/browse/tenant/${QUIET.slug}/tours`]: tours(true),
+  [`/browse/tenant/${BARE.slug}/tours`]: tours(false),
+};
+
+// The browse API: the tenant lookups and tour lists answer, everything else is a 404 (a page that needs more renders its own state).
 function fakeBrowse() {
   const server = createServer((req, res) => {
     const path = decodeURIComponent((req.url ?? "").split("?")[0]);
-    let body = null;
-    if (path === `/browse/tenant/${AGENCY.slug}` || path === `/browse/tenant-host/${AGENCY.host}`) {
-      body = tenant(AGENCY.slug, AGENCY.name, "agency");
-    }
-    if (path === `/browse/tenant/${QUIET.slug}`) body = tenant(QUIET.slug, QUIET.name, "agency", false);
+    const body = BROWSE[path] ?? null;
     if (path === "/browse/shapes") {
       // AA-1111: an upstream crash whose body names internals; the BFF must not pass it on.
       res.writeHead(500, { "content-type": "application/json" });
@@ -109,6 +131,8 @@ async function startNext(port, browsePort) {
 // [label, path, Host header (an agency's own domain) or null, expected status]
 const AGENCY_PAGES = [
   ["planner", `/${AGENCY.slug}/plan`, null, 200],
+  ["planner, the map", `/${AGENCY.slug}/plan?view=map`, null, 200],
+  ["planner, a country it does not sell", `/${AGENCY.slug}/plan?country=Norland`, null, 200],
   ["shared trip view", `/${AGENCY.slug}/plan/shared`, null, 200],
   ["privacy", `/${AGENCY.slug}/privacy`, null, 200],
   ["terms", `/${AGENCY.slug}/terms`, null, 200],
@@ -186,9 +210,9 @@ async function checkAaPages(port, failures) {
 // AA-1186: [label, path, Host header or null, chat shown]. The server renders the desktop planner: its side panel has
 // the chat tab only when the agency's plan_chat is true; the trip panel is there either way.
 const CHAT_PAGES = [
-  ["chat on", `/${AGENCY.slug}/plan`, null, true],
-  ["chat on, own domain", "/plan", AGENCY.host, true],
-  ["chat off", `/${QUIET.slug}/plan`, null, false],
+  ["chat on", `/${AGENCY.slug}/plan?view=map`, null, true],
+  ["chat on, own domain", "/plan?view=map", AGENCY.host, true],
+  ["chat off", `/${QUIET.slug}/plan?view=map`, null, false],
   ["AA planner, no answer", "/plan", null, true],
 ];
 
@@ -199,6 +223,33 @@ async function checkPlanChat(port, failures) {
     const ok = r.status === 200 && r.html.includes('id="side-panel-trip"') && tab === shown;
     if (!ok) failures.push(`${label} (${host ?? ""}${path}): status ${r.status}, planning chat ${tab ? "shown" : "absent"}`);
     console.log(`${ok ? "ok  " : "FAIL"} planning chat, ${label} (${host ?? ""}${path}): ${tab ? "shown" : "absent"}`);
+  }
+}
+
+// AA-1343: [label, path, Host header or null, what the server's HTML must hold, must not hold]. An agency's planner opens
+// on its own tours in the first HTML (no request of the browser before the first card); a link to a tour or to the map
+// opens the planner; an agency without tours gets the request form, never a map; the AA-hosted tenant has no start page.
+const START = 'data-testid="agency-start"';
+const PLANNER = 'id="side-panel-trip"';
+const START_PAGES = [
+  ["the agency's tours", `/${AGENCY.slug}/plan`, null, [START, TOUR_TITLE, `/${AGENCY.slug}/plan?tour=`, "view=map"], [PLANNER]],
+  ["own domain", "/plan", AGENCY.host, [START, TOUR_TITLE], [PLANNER]],
+  ["a country it does not sell", `/${AGENCY.slug}/plan?country=Norland`, null, [START, TOUR_TITLE, "has no tours in Norland"], [PLANNER]],
+  ["a country it sells", `/${AGENCY.slug}/plan?country=laos`, null, [PLANNER], [START]],
+  ["one tour", `/${AGENCY.slug}/plan?source=syn-1`, null, [PLANNER], [START]],
+  ["the map", `/${AGENCY.slug}/plan?view=map`, null, [PLANNER], [START]],
+  ["no tour", `/${BARE.slug}/plan?view=map`, null, [START, 'data-testid="lead-form"'], [PLANNER, `href="/${BARE.slug}/plan?view=map"`]],
+  ["AA planner", "/plan", null, [PLANNER], [START]],
+];
+
+async function checkStartPages(port, failures) {
+  for (const [label, path, host, has, hasNot] of START_PAGES) {
+    const r = await get(port, path, host);
+    const missing = has.filter((x) => !r.html.replaceAll("&amp;", "&").includes(x));
+    const extra = hasNot.filter((x) => r.html.includes(x));
+    const ok = r.status === 200 && missing.length === 0 && extra.length === 0;
+    if (!ok) failures.push(`start page, ${label} (${host ?? ""}${path}): status ${r.status}, missing ${missing}, unexpected ${extra}`);
+    console.log(`${ok ? "ok  " : "FAIL"} start page, ${label} (${host ?? ""}${path})`);
   }
 }
 
@@ -266,6 +317,7 @@ async function main() {
     await checkAgencyPages(port, failures);
     await checkAaPages(port, failures);
     await checkPlanChat(port, failures);
+    await checkStartPages(port, failures);
     await checkRedirects(port, failures);
     await checkApiErrors(port, failures);
   } finally {

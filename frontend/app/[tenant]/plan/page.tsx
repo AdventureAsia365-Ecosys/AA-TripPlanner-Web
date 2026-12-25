@@ -9,10 +9,15 @@
 // the BO-8 badge flag reach the trip panel (lead form, "Powered by Adventure Asia" only when tp.branding is on).
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import PlannerApp from "../../plan/PlannerApp";
+import PlannerApp, { type PlannerStart } from "../../plan/PlannerApp";
 import { parseIntent } from "@/lib/planIntent";
-import { getPlannerSettings } from "@/lib/catalog";
-import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
+import { getPlannerSettings, getTenantTours } from "@/lib/catalog";
+import { isTenantSlug, resolveTenant, type TenantSite } from "@/lib/tenantSite";
+import { agencyIcons } from "@/lib/agencyIcon";
+import { agencyOpening, mapAsked, opensATrip } from "@/lib/agencyStart";
+import { isAgencyPlanner } from "@/lib/leadForm";
+import { TOUR_PAGE_SIZE, tenantToursPath } from "@/lib/tenantTours";
+import type { PlanIntent } from "@/lib/useTrip";
 import { agencyBrandCss } from "@/lib/tenantBrand";
 import { plannerLang } from "@/lib/planner.messages";
 
@@ -28,6 +33,19 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// AA-1343: with no trip asked for, an agency's planner opens on the agency's own tours, read here with the page's other
+// cached reads. AA's catalogue tenant and a link to one tour or a shared trip read nothing and open the planner.
+async function opening(site: TenantSite, intent: PlanIntent, view: string | string[] | undefined): Promise<{
+  start: PlannerStart | null;
+  intent: PlanIntent;
+}> {
+  const path = tenantToursPath(site.slug, new URLSearchParams({ limit: String(TOUR_PAGE_SIZE) }));
+  if (!path || !isAgencyPlanner(site.slug) || opensATrip(intent)) return { start: null, intent };
+  const res = await getTenantTours(path, site.tenant_id);
+  const o = agencyOpening(intent, res.ok ? res.data : null, mapAsked(view));
+  return { start: o.start && { data: o.start, icon: agencyIcons(site).icon[0].url }, intent: o.intent };
+}
+
 export default async function TenantPlanPage({ params, searchParams }: Props) {
   const { tenant } = await params;
   if (!isTenantSlug(tenant)) notFound();
@@ -36,12 +54,17 @@ export default async function TenantPlanPage({ params, searchParams }: Props) {
   const brand = agencyBrandCss(site);
   // AA-1223: the planner settings' range; AA-1264: and the hand-off switch (the planner's end action). AA-1186: the
   // planning chat follows the agency's own answer (site.plan_chat), never the plain planner's.
-  const [sp, { dayRange, advisorDemo }] = await Promise.all([searchParams, getPlannerSettings()]);
+  const sp = await searchParams;
+  const [{ dayRange, advisorDemo }, { start, intent }] = await Promise.all([
+    getPlannerSettings(),
+    opening(site, parseIntent(sp), sp.view),
+  ]);
   return (
     <>
       {brand && <style data-testid="tenant-brand">{brand}</style>}
       <PlannerApp
-        intent={{ ...parseIntent(sp, dayRange), advisorDemo }}
+        intent={{ ...parseIntent(sp, dayRange), country: intent.country, advisorDemo }}
+        start={start}
         planChat={site.plan_chat}
         tenantSlug={site.slug}
         agency={{ name: site.name, brandingBadge: site.branding_badge }}

@@ -118,11 +118,7 @@ async def route(
 
     m = _TILE_RE.match(path)
     if m:
-        try:
-            data = await tiles_mod.query_tile(m.group(1), filters, pool=pool)
-        except TileError as e:
-            return _resp(400, {"error": str(e)}, _NO_STORE_HEADERS)
-        return _resp(200, data, _CACHE_HEADERS)
+        return await _tile_answer(m.group(1), filters, query, pool)
 
     if _ROUTES_RE.match(path) or _PLANNER_SETTINGS_RE.match(path):
         return await _routes_answer(path, query, pool)
@@ -198,13 +194,7 @@ async def route(
         return _resp(200, data, _CACHE_HEADERS)
 
     if _BY_COUNTRY_RE.match(path):
-        country = query.get("country")
-        if isinstance(country, list):
-            country = country[0] if country else None
-        if not country:
-            return _resp(400, {"error": "country required"}, _NO_STORE_HEADERS)
-        data = await countries_mod.destinations_in_country(country, pool=pool)
-        return _resp(200, data, _CACHE_HEADERS)
+        return await _by_country_answer(query, pool)
 
     m = _DEST_RE.match(path)
     if m:
@@ -242,6 +232,10 @@ async def route(
         q = query.get("q")
         if isinstance(q, list):
             q = q[0] if q else None
+        refused, sold = await _tenant_countries(query, pool)
+        if refused:
+            return refused
+        filters = filters.scoped(sold)
         # AA-1015: 30 searches per minute per traveller IP (twice that signed in), when the BFF told us the IP. A query
         # with no word never reaches the model and is not counted.
         if client.ip and search_mod.has_search_word(q):
@@ -391,6 +385,49 @@ async def _tenant_scope(query: dict, pool: Any) -> tuple[Optional[dict], Optiona
         return None, await tenant_tours_mod.served_scope(site, pool=pool)
     except (tenant_site_mod.TenantLookupUnavailable, tenant_tours_mod.TenantToursUnavailable):
         return _resp(503, {"error": "tenant tours unavailable"}, _NO_STORE_HEADERS), None
+
+
+async def _tenant_countries(query: dict, pool: Any) -> tuple[Optional[dict], Optional[tuple[str, ...]]]:
+    """AA-1343: (refusal, countries) for the map's reads (tiles, by-country, search) of an agency's planner, which names
+    its tenant as the route finder does (`tenant=<slug>`): only places in the countries of the tours the agency sells.
+
+    The same answers as _tenant_scope: no `tenant` or the AA-hosted tenant = (None, None), every country; an agency
+    that sells nothing = (); an unknown slug 404; a read that cannot answer 503, never AA's whole map. A place opened
+    by its id (/browse/destinations/{id}) is not narrowed: a tour the agency sells may stop in a second country, and
+    the traveller opens that stop from the trip."""
+    slug = _one(query, "tenant")
+    if not slug:
+        return None, None
+    try:
+        served, sold = await tenant_tours_mod.sold_countries_of(slug, pool=pool, lookup=tenant_site_mod.lookup)
+    except (tenant_site_mod.TenantLookupUnavailable, tenant_tours_mod.TenantToursUnavailable):
+        return _resp(503, {"error": "tenant tours unavailable"}, _NO_STORE_HEADERS), None
+    if not served:
+        return _resp(404, {"error": "tenant not found"}, _NO_STORE_HEADERS), None
+    return None, sold
+
+
+async def _tile_answer(tile: str, filters: Any, query: dict, pool: Any) -> dict:
+    """GET /browse/tiles/{tile}[?tenant=]: one map cell."""
+    refused, sold = await _tenant_countries(query, pool)
+    if refused:
+        return refused
+    try:
+        data = await tiles_mod.query_tile(tile, filters.scoped(sold), pool=pool)
+    except TileError as e:
+        return _resp(400, {"error": str(e)}, _NO_STORE_HEADERS)
+    return _resp(200, data, _CACHE_HEADERS)
+
+
+async def _by_country_answer(query: dict, pool: Any) -> dict:
+    """GET /browse/destinations/by-country?country=[&tenant=]."""
+    country = _one(query, "country")
+    if not country:
+        return _resp(400, {"error": "country required"}, _NO_STORE_HEADERS)
+    refused, sold = await _tenant_countries(query, pool)
+    if refused:
+        return refused
+    return _resp(200, await countries_mod.destinations_in_country(country, pool=pool, scope=sold), _CACHE_HEADERS)
 
 
 def route_name(method: str, path: str) -> str:

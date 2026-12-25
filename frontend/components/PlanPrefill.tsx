@@ -15,7 +15,7 @@ import { PREFILL, formatDaysIn } from "@/lib/planner.messages";
 import type { RouteProposal, TourRouteFallback } from "@/lib/types";
 import { advisorDemoOf, plannerEndAction } from "@/lib/advisorDemo";
 import { isAgencyPlanner } from "@/lib/leadForm";
-import { plannerTenant } from "@/lib/plannerTenant";
+import { plannerAgency, plannerTenant } from "@/lib/plannerTenant";
 
 // Once the prompt is answered (route added, "Not now", "OK"), drop the tour params from the URL so a
 // reload of the restored trip does not ask again. Other params (country, days) stay.
@@ -36,10 +36,23 @@ type State =
   | { s: "confirm"; p: RouteProposal }
   | { s: "applied"; name: string; places: boolean }
   | { s: "missing"; tour: TourRouteFallback | null }
+  | { s: "notOffered"; agency: string }
   | { s: "error" };
 
+// AA-1343: a link to a tour the agency does not sell.
+function NotOffered({ st, onClose }: { st: State; onClose: () => void }) {
+  const t = usePlannerT(PREFILL);
+  if (st.s !== "notOffered") return null;
+  return (
+    <p data-testid="tour-not-offered">
+      {t("notOffered", st.agency)}{" "}
+      <button onClick={onClose} className="aa-focus text-k-muted underline">{t("ok")}</button>
+    </p>
+  );
+}
+
 export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
-  const { intent, ready, itinerary, applyRoute } = useTrip();
+  const { intent, ready, itinerary, applyRoute, filters, setFilters } = useTrip();
   const t = usePlannerT(PREFILL);
   const lang = usePlannerLang();
   const formatDays = (n: number) => formatDaysIn(n, lang);
@@ -63,7 +76,15 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
     started.current = true;
     fetchTourRoute(intent.tourId, intent.sourceId).then((p) => {
       if (p === "error") setSt({ s: "error" });
-      else if ("missing" in p) setSt({ s: "missing", tour: p.tour });
+      else if ("missing" in p) {
+        // AA-1343: on an agency's planner no route and no day list = not a tour it sells (GET /browse/tour-route). The
+        // link's country goes too: it is that tour's, and the map would open on a country with nothing of the agency.
+        const agency = isAgencyPlanner(plannerTenant()) ? plannerAgency() : null;
+        if (agency && !p.tour) {
+          setFilters({ ...filters, country: undefined });
+          setSt({ s: "notOffered", agency: agency.name });
+        } else setSt({ s: "missing", tour: p.tour });
+      }
       else if (itinerary.length === 0) void apply(p);
       else setSt({ s: "confirm", p });
     });
@@ -120,6 +141,7 @@ export default function PlanPrefill({ onApplied }: { onApplied?: () => void }) {
             <button onClick={close} className="aa-focus mt-1.5 text-k-muted underline">{t("ok")}</button>
           </>
         )}
+        <NotOffered st={st} onClose={close} />
         {st.s === "error" && (
           <p>
             {t("error")}{" "}

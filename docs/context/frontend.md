@@ -192,6 +192,9 @@
   mounted once the planner has painted and gone idle (`lib/idle.ts` `whenIdle`), the planning chat mounts on its first
   opening, and the map / list hover sync is its own context (`useStopSync()`), so a hover re-renders only the map and
   the day list. Guards: `lib/plannerPerf.test.ts`.
+- `/{slug}/plan` of an agency opens on its own tours (AA-1343: `components/AgencyStart.tsx`, `lib/agencyStart.ts`);
+  `?view=map` is the planner itself. The map and the panel load only when the planner opens. Details: `data-model.md`
+  "The first screen".
 - `/plan/shared#v=1&s=<component ids>` and `/{slug}/plan/shared#…` (AA-1041): the read-only share / print view of a
   trip. The fragment carries component ids only (never text, no trip id or guest token; `lib/shareTrip.ts`), the
   page reads the stops from `/browse/stops` (an id a CIS rebuild moved still answers, under the link's own id,

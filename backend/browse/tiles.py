@@ -87,6 +87,8 @@ def build_tile_query(
 
 async def query_tile(tile_id: str, filters: BrowseFilters, *, pool: _Pool) -> dict:
     lat_cell, lng_cell, size = parse_tile_id(tile_id)
+    if filters.scope is not None and not filters.scope:   # AA-1343: an agency that sells no tour has an empty map
+        return {"destinations": []}
     sql, params = build_tile_query(lat_cell, lng_cell, filters, size)
     rows = await pool.fetch(sql, *params)
     return {

@@ -324,8 +324,21 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   agency that sells no tour gets no proposal and its planner hides the finder; an unknown slug is 404, a read that
   cannot answer 503, never the unscoped AA list. AA's planner and the AA-hosted demo tenant are not narrowed. Every
   country carries `tour_count` (live catalogue tours, or the agency's), and "Heading to" lists only countries with a
-  tour; the map's country filter keeps every country with experiences. The map, search and the trip's coverage still
-  read AA's graph on an agency's planner (the per-tenant graph of ADR 0019 S278 is later).
+  tour; on AA's planner the map's country filter keeps every country with experiences. The trip's coverage and the
+  planning chat's own searches still read AA's graph (the per-tenant graph of ADR 0019 S278 is later).
+- **The countries of an agency's planner (AA-1343).** On `/{slug}/plan` the country list, the map tiles, the country
+  view and free-text search hold only the countries of the agency's own published tours
+  (`tenant_tours.sold_countries_of`, `lower(country) = ANY(...)` in the SQL; `tenant=<slug>` on `GET /browse/tiles/...`,
+  `/browse/destinations/by-country`, `/browse/search`), and so do the trip's destination suggestions (assembly Lambda,
+  the tenant of the signed assertion). The list of countries is kept 60 s per container, because one map view asks for up
+  to 16 tiles. An unknown slug is 404, an unreadable read 503, an agency without tours an empty answer: never AA's
+  catalogue. One destination read by its id is not narrowed (a tour may cross a border), nor are stops and shapes.
+- **The first screen (AA-1343).** `/{slug}/plan` with no trip open and nothing asked in the address opens on the agency:
+  name, mark and its tours as cards (`components/AgencyStart.tsx`, decided in `lib/agencyStart.ts`), in the server's
+  HTML from the cached tour list. The agency's own "from" prices follow in one no-store read
+  (`GET /trip/agency-price?source_ids=a,b`). A link with a tour, days, a trip to open, a sold country or `?view=map`
+  opens the planner; a country it does not sell shows the start page with a line that says so; an agency without tours
+  shows the request form. The AA-hosted tenant and `/plan` have no start page.
 - **Brand on the agency's pages only (AA-1094, S278 audit M21).** `/{slug}/plan` and `/{slug}/tours/{tour}` carry
   the agency's bar (`components/Header.tsx` `agency`: its trading name, linking to its planner, no Adventure Asia
   logo, an AI pill without the AA name, no account link) and its brand-token block; the planner's list links to the

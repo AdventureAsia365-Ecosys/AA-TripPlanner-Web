@@ -59,6 +59,8 @@ export interface TourList {
   // (catalog.v_tenant_tour_v1, its tour pages are /{slug}/tours/{tour}), "aa" = the AA catalogue (the demo tenant).
   // Absent on the AA catalogue list.
   source?: "aa" | "tenant";
+  // AA-1343: a tenant's list also names the countries of all its listed tours (absent on an older browse answer).
+  countries?: string[];
 }
 
 // AA-1094 (catalog.tenant_tour v1, backend/browse/tenant_tours.py tour_detail): one tour of an agency tenant with the

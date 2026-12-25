@@ -673,3 +673,42 @@ test("add-ons: an answer of another shape shows no add-on and the planner keeps 
   await expect(page.getByTestId("day-list").locator(`[data-stop="${D}"]`)).toBeVisible();
   expect(pageErrors.get(page) ?? []).toEqual([]);
 });
+
+// --- AA-1343: an agency's planner opens on the agency and its own tours ----------------------------------------------
+
+test("an agency's planner opens on its own tours; the first card needs no scroll and nothing moves", async ({ page }) => {
+  test.skip(!(AGENCY.slug && AGENCY.name), "needs E2E_AGENCY_SLUG and E2E_AGENCY_NAME (an agency with published tours)");
+  await page.addInitScript(() => {
+    const w = window as unknown as { cls: number };
+    w.cls = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as unknown as { value: number }[]) w.cls += e.value;
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+  const res = await page.goto(`/${AGENCY.slug}/plan`, { waitUntil: "load" });
+  if (res?.status() === 202) await page.waitForLoadState("load");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(AGENCY.name, { timeout: 20_000 });
+  const card = page.getByTestId("start-tour").first();
+  await expect(card).toBeVisible();
+  // The card's name and facts, not only its top edge: its tour link sits inside the first screen.
+  const link = card.getByRole("link").first();
+  const box = await link.boundingBox();
+  expect(box, "the first card's link has a box").not.toBeNull();
+  expect(box!.y).toBeLessThan(page.viewportSize()!.height);
+  await page.waitForTimeout(1500);
+  expect(await page.evaluate(() => (window as unknown as { cls: number }).cls)).toBeLessThan(MAX_CLS);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByTestId("start-from-map").click();
+  await expect(page.getByTestId("agency-start")).toHaveCount(0, { timeout: 20_000 });
+  // The planner itself (a phone opens on the map, so the trip panel is not mounted there).
+  await expect(page).toHaveURL(/[?&]view=map/);
+  await expect(page.getByText("Skip to the planner")).toBeAttached();
+});
+
+test("a link to a country the agency does not sell says so on its start page", async ({ page }) => {
+  test.skip(!(AGENCY.slug && AGENCY.name), "needs E2E_AGENCY_SLUG and E2E_AGENCY_NAME (an agency with published tours)");
+  const res = await page.goto(`/${AGENCY.slug}/plan?country=Norland`, { waitUntil: "load" });
+  if (res?.status() === 202) await page.waitForLoadState("load");
+  await expect(page.getByTestId("start-no-country")).toContainText("Norland", { timeout: 20_000 });
+  await expect(page.getByTestId("start-tour").first()).toBeVisible();
+});

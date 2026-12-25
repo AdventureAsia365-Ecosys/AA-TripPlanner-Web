@@ -12,7 +12,7 @@ test("an agency planner names its tenant on its route finder reads; AA's planner
   }
 });
 
-test("the BFF passes the tenant to the countries, routes and tour-route reads only", () => {
+test("the BFF passes the tenant to the route finder's and the map's reads only", () => {
   assert.equal(scopedUpstreamPath("countries", "/browse/countries", "quillmere-voyages"),
     "/browse/countries?tenant=quillmere-voyages");
   assert.equal(scopedUpstreamPath("routes", "/browse/routes?country=Laos&days=7", "quillmere-voyages"),
@@ -26,8 +26,17 @@ test("the BFF passes the tenant to the countries, routes and tour-route reads on
     "/browse/routes?country=Laos&days=7");
   // a path the BFF already refused stays refused
   assert.equal(scopedUpstreamPath("tenant-tours", null, null), null);
-  // other resources never carry it
-  assert.equal(scopedUpstreamPath("tiles", "/browse/tiles/1_2?", "quillmere-voyages"), "/browse/tiles/1_2?");
+  // AA-1343: the map's reads carry it too, so the Lambda keeps them to the agency's countries
+  assert.equal(scopedUpstreamPath("tiles", "/browse/tiles/1_2?", "quillmere-voyages"),
+    "/browse/tiles/1_2?&tenant=quillmere-voyages");
+  assert.equal(scopedUpstreamPath("by-country", "/browse/by-country?country=Laos", "quillmere-voyages"),
+    "/browse/by-country?country=Laos&tenant=quillmere-voyages");
+  assert.equal(scopedUpstreamPath("search", "/browse/search?q=lake", "quillmere-voyages"),
+    "/browse/search?q=lake&tenant=quillmere-voyages");
+  // other resources never carry it (a place opened from the trip may be a stop outside those countries)
+  for (const other of ["destination", "stops", "shapes", "catalog-tours"]) {
+    assert.equal(scopedUpstreamPath(other, "/browse/x?ids=1", "quillmere-voyages"), "/browse/x?ids=1", other);
+  }
   // a slug that cannot be a tenant is refused before the Lambda (the BFF answers 400)
   for (const bad of ["plan", "../x", "Quillmere", "a b"]) {
     assert.equal(scopedUpstreamPath("routes", "/browse/routes?country=Laos&days=7", bad), null, bad);

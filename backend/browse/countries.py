@@ -79,7 +79,11 @@ COUNTRY_DESTINATIONS_SQL = f"""
 """
 
 
-async def destinations_in_country(country: str, *, pool: _Pool) -> dict:
+async def destinations_in_country(country: str, *, pool: _Pool, scope: Optional[tuple[str, ...]] = None) -> dict:
+    """The places of one country. AA-1343: with an agency's countries (`scope`, lower-cased) a country it sells no tour
+    in has no place here, and reads nothing."""
+    if scope is not None and country.lower() not in scope:
+        return {"destinations": []}
     rows = await pool.fetch(COUNTRY_DESTINATIONS_SQL, country)
     return {
         "destinations": [

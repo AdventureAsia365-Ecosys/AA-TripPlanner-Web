@@ -132,6 +132,15 @@ export function getTenantTour(path: string, tenantId: string): Promise<Result<Te
   });
 }
 
+// AA-1343: the first page of an agency's own tours for its planner's start page (`path`: lib/tenantTours.ts
+// tenantToursPath), cached and purged as its tour pages are.
+export function getTenantTours(path: string, tenantId: string): Promise<Result<TourList>> {
+  return browseGet<TourList>(path, RETRY_DELAY_MS, {
+    tags: [CATALOG_CACHE_TAG, tenantCacheTag(tenantId)],
+    maxAgeS: CATALOG_REVALIDATE_S,
+  });
+}
+
 // AA-1223: the planner's trip-length range (CIS settings tripplanner.planner.days_min / days_max, CIS 516), cached like
 // the catalog reads (a settings change shows within CATALOG_REVALIDATE_S). Never fails: the default range otherwise.
 export async function getDayRange(): Promise<DayRange> {

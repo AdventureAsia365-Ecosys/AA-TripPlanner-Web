@@ -32,7 +32,8 @@ from typing import Any, Optional, Protocol
 
 from backend.assembly import events as events_mod
 from backend.assembly import sequencing
-from backend.shared import vector_topk
+from backend.browse import tenant_tours
+from backend.shared import tenant, tenant_budget, vector_topk
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,18 @@ class _Conn(Protocol):
 
     def transaction(self) -> Any: ...
     async def execute(self, query: str, *args: Any) -> Any: ...
+
+
+async def sold_countries(conn: Any) -> Optional[tuple[str, ...]]:
+    """AA-1343: the countries of the tours the request's agency sells (lower-cased), which its planner's suggestions
+    keep to; None on AA's own planner (not narrowed). A read that fails is (): no suggestion, never AA's catalogue."""
+    tid = tenant.current_id()
+    if tenant_budget.exempt(tid):
+        return None
+    try:
+        return await tenant_tours.sold_countries({"tenant_id": tid}, pool=conn)
+    except tenant_tours.TenantToursUnavailable:
+        return ()
 
 
 SUGGEST_LIMIT = 6
@@ -120,6 +133,7 @@ ROUTE_CANDIDATES_SQL = f"""
         FROM catalog.v_destination d
         WHERE d.destination_id = ANY(ARRAY(SELECT DISTINCT y.destination_id FROM comp y))
           AND d.destination_id <> ALL($5::uuid[])
+          AND ($9::text[] IS NULL OR lower(d.country) = ANY($9::text[]))
     )
     SELECT d.destination_id AS id, d.name, d.lat, d.lng, d.country,
            COUNT(DISTINCT c.component_id) AS component_count,
@@ -146,6 +160,11 @@ TASTE_SQL = """
 # The trip's countries as an InitPlan array of destination ids (stays inside the index-ordered scan). {i} = param.
 COUNTRY_CLAUSE = ("AND c.destination_id = ANY(ARRAY(SELECT dc.destination_id FROM catalog.v_destination dc "
                   "WHERE dc.country = ANY(${i}::text[])))")
+
+
+# AA-1343: the countries of the tours an agency sells (lower-cased), for a trip that touches none of them.
+SOLD_CLAUSE = ("AND c.destination_id = ANY(ARRAY(SELECT dc.destination_id FROM catalog.v_destination dc "
+               "WHERE lower(dc.country) = ANY(${i}::text[])))")
 
 
 def _rank_norm(index: int, count: int) -> float:
@@ -232,12 +251,35 @@ def clean_filters(filters: Optional[dict]) -> tuple[Optional[str], Optional[str]
     return activity, intensity
 
 
+def _fallback_clauses(params: list[Any], countries: list[str], sold: Optional[tuple[str, ...]],
+                      activity: Optional[str], intensity: Optional[str]) -> str:
+    """The taste scan's extra clauses, their values appended to `params`: the trip's countries, or (AA-1343) every
+    country the agency sells when the trip is in none of them; the activity; the intensity."""
+    wanted = [
+        (COUNTRY_CLAUSE, countries),
+        (SOLD_CLAUSE, None if countries or sold is None else list(sold)),
+        ("AND c.activity = ${i}::text", activity),
+        ("AND c.intensity_level = ${i}::text", intensity),
+    ]
+    out = []
+    for clause, value in wanted:
+        if value:
+            params.append(value)
+            out.append(clause.replace("{i}", str(len(params))))
+    return " ".join(out)
+
+
 async def suggest(conn: _Conn, trip_id: str, limit: int = SUGGEST_LIMIT,
-                  filters: Optional[dict] = None) -> dict:
+                  filters: Optional[dict] = None, sold: Optional[tuple[str, ...]] = None) -> dict:
     """Return {suggestions: [{id, name, lat, lng, component_count, why}]}.
+
+    AA-1343: `sold` = the lower-cased countries of the tours an agency sells: its planner suggests places in those
+    only (none = no suggestion); None = every country (AA's planner).
 
     Empty list when the trip has no pinned components with embeddings (we
     have nothing to base a taste vector on)."""
+    if sold is not None and not sold:
+        return {"suggestions": []}
     components = await events_mod._current_components(conn, trip_id)  # noqa: SLF001
     if not components:
         return {"suggestions": []}
@@ -268,7 +310,7 @@ async def suggest(conn: _Conn, trip_id: str, limit: int = SUGGEST_LIMIT,
     if last_stop is not None:
         route = [dict(r) for r in await conn.fetch(
             ROUTE_CANDIDATES_SQL, taste, last_stop[0], last_stop[1], JUNCTION_KM,
-            dest_exclude, candidate_limit, activity, intensity)]
+            dest_exclude, candidate_limit, activity, intensity, None if sold is None else list(sold))]
         if route:
             return {"suggestions": _rerank_by_route(route, last_stop, int(limit)), "mode": "route"}
 
@@ -280,17 +322,10 @@ async def suggest(conn: _Conn, trip_id: str, limit: int = SUGGEST_LIMIT,
     # AA-712: every clause reads only the component columns (alias c), so the top-k scan stays
     # index-ordered (HNSW) — the country as an InitPlan array of destination ids, not a join.
     params: list[Any] = [taste, dest_exclude]
-    extra = []
-    if countries:
-        params.append(countries)
-        extra.append(COUNTRY_CLAUSE.replace("{i}", str(len(params))))
-    if activity:
-        params.append(activity)
-        extra.append(f"AND c.activity = ${len(params)}::text")
-    if intensity:
-        params.append(intensity)
-        extra.append(f"AND c.intensity_level = ${len(params)}::text")
-    scan_where = f"c.embedding IS NOT NULL AND c.destination_id <> ALL($2::uuid[]) {' '.join(extra)}"
+    if sold is not None:
+        countries = [c for c in countries if c.lower() in sold]
+    extra = _fallback_clauses(params, countries, sold, activity, intensity)
+    scan_where = f"c.embedding IS NOT NULL AND c.destination_id <> ALL($2::uuid[]) {extra}"
     # Transaction scopes hnsw.ef_search (SET LOCAL). Inside the trip's countries the candidate set
     # is already one country's components: the exact aggregate is cheap there, so skip the top-k
     # passes (they would mostly come up short for small countries, e.g. Bhutan with a 12-24 pool).

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
+import AgencyStart from "@/components/AgencyStart";
 import Header, { type HeaderAgency } from "@/components/Header";
 import FilterChips from "@/components/FilterChips";
 import TripPanel from "@/components/TripPanel";
@@ -16,6 +17,7 @@ import { BrandProvider } from "@/components/BrandContext";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { reloadIntoPlannerDocument } from "@/lib/plannerNav";
 import { whenIdle } from "@/lib/idle";
+import { markOpenTrip, openTripMark, type AgencyStartData } from "@/lib/agencyStart";
 import { Icon } from "@/ui/Icon";
 import { LoadingState } from "@/ui/States";
 import { PlannerLangProvider, usePlannerT } from "@/components/PlannerLang";
@@ -322,6 +324,66 @@ function Layout({ intent, agency, planChat }: {
   );
 }
 
+/** AA-1343: the start page of an agency's planner: its data (lib/agencyStart.ts agencyOpening) and its mark. */
+export type PlannerStart = { data: AgencyStartData; icon: string };
+
+const neverChanges = () => () => undefined;
+
+/** True while the agency's planner has a trip open; the browser keeps its mark for the next visit. null = not known yet. */
+function useOpenTrip(agencySlug: string | null, noTours: boolean): boolean | null {
+  const { ready, loadFailed, tripId, itinerary, customDays, unavailableStops } = useTrip();
+  const marked = useSyncExternalStore(
+    neverChanges,
+    () => agencySlug !== null && openTripMark(agencySlug) === tripId,
+    () => false,
+  );
+  // A free day alone is a request of an agency without tours (AgencyStart NoTours): its page says it was sent.
+  const stops = itinerary.length + unavailableStops.length + (noTours ? 0 : customDays.length);
+  useEffect(() => {
+    if (agencySlug && ready && !loadFailed) markOpenTrip(agencySlug, stops > 0 ? tripId : null);
+  }, [agencySlug, ready, loadFailed, stops, tripId]);
+  if (marked) return true;
+  return ready ? stops > 0 : null;
+}
+
+// AA-1343: an agency's planner opens on the agency (components/AgencyStart.tsx) while no trip is open. The saved trip
+// is known at once from the browser's mark, else when it has been read; that is decided once, so a trip begun or
+// emptied later never swaps the page under the traveller. "Start from the map" opens the planner in place.
+function StartPage({ start, agency, onPlanner }: { start: PlannerStart; agency: HeaderAgency; onPlanner: () => void }) {
+  const open = useOpenTrip(agency.slug, start.data.list?.total === 0);
+  const decided = useRef(false);
+  const missing = start.data.missingCountry !== null;
+  useLayoutEffect(() => {
+    if (decided.current || open === null) return;
+    decided.current = true;
+    // A link to a country the agency does not sell keeps its page, which says so.
+    if (open && !missing) onPlanner();
+  }, [open, missing, onPlanner]);
+  const openMap = () => {
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?view=map`);
+    onPlanner();
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+      document.getElementById("planner-main")?.focus();
+    });
+  };
+  return <AgencyStart agency={agency} icon={start.icon} data={start.data} onMap={openMap} />;
+}
+
+function PlannerView({ agencySlug, ...layout }: { agencySlug: string | null } & Parameters<typeof Layout>[0]) {
+  useOpenTrip(agencySlug, false);
+  return <Layout {...layout} />;
+}
+
+function StartOrPlanner({ start, agencySlug, ...layout }: { start?: PlannerStart | null } & Parameters<typeof PlannerView>[0]) {
+  const [view, setView] = useState<"start" | "planner">(start && agencySlug ? "start" : "planner");
+  const toPlanner = useCallback(() => setView("planner"), []);
+  if (view === "start" && start && layout.agency) {
+    return <StartPage start={start} agency={layout.agency} onPlanner={toPlanner} />;
+  }
+  return <PlannerView agencySlug={agencySlug} {...layout} />;
+}
+
 // The agency bar of a /{slug} planner, and the agency whose words and legal pages it shows (AA-1115,
 // components/BrandContext.tsx): an agency's planner only; AA's own planner and the AA-hosted demo tenant keep
 // Adventure Asia's (the demo tenant still has the agency bar with its own trading name, AA-1094).
@@ -337,6 +399,7 @@ export default function PlannerApp({
   tenantSlug = null,
   agency = null,
   lang = "en",
+  start,
 }: {
   intent: PlanIntent;
   /** AA-1186: the planning chat is on for this planner (GET /browse/tenant/{slug} or /browse/planner-settings). */
@@ -345,6 +408,8 @@ export default function PlannerApp({
   agency?: PlannerAgency | null;
   /** AA-1160: the agency's locale on /{slug}/plan; English on the bare /plan. */
   lang?: Lang;
+  /** AA-1343: an agency's start page, shown while no trip is open; null = open the planner itself. */
+  start?: PlannerStart | null;
 }) {
   // AA-1038 R5 slice 2: a /{slug}/plan page names its tenant before the trip state loads (the ids key and the
   // x-tp-tenant-slug header of every /api/trip call, lib/plannerTenant.ts). The bare /plan passes none. Set during
@@ -373,7 +438,8 @@ export default function PlannerApp({
     <PlannerLangProvider lang={lang}>
       <BrandProvider agency={brandSlug ? agencyName : null} agencySlug={brandSlug} lang={lang}>
         <TripProvider initialIntent={intent}>
-          <Layout intent={intent} agency={headerAgency} planChat={planChat} />
+          <StartOrPlanner start={start} agencySlug={brandSlug} agency={headerAgency} intent={intent}
+            planChat={planChat} />
           <GuestResetNotice />
         </TripProvider>
       </BrandProvider>
