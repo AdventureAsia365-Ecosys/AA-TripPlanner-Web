@@ -110,7 +110,7 @@ interface TripState {
   // A proposed route drawn on the map as a preview (hover / selection), or null.
   routePreview: RouteProposal | null;
   setRoutePreview: (p: RouteProposal | null) => void;
-  applyRoute: (p: RouteProposal) => Promise<boolean>;
+  applyRoute: (p: PinnedRoute) => Promise<boolean>;
   // AA-1041 slice 2: apply a planning chat proposal (removes, then apply-route); false when a step failed.
   applyChatProposal: (p: ChatProposal) => Promise<boolean>;
   addDay: (kind: CustomDay["kind"], afterComponentId?: string) => Promise<void>;
@@ -122,6 +122,11 @@ interface TripState {
   ready: boolean;
 }
 
+// What applyRoute pins: a route proposal, or the stops of a shared trip (AA-1347).
+export interface PinnedRoute {
+  days: { component_id: string | null }[];
+}
+
 export interface PlanIntent {
   country?: string;
   days?: number;
@@ -131,6 +136,8 @@ export interface PlanIntent {
   // its stable catalog source_id: resolves the CURRENT tour_id if the tour was re-uploaded
   sourceId?: string;
   ask?: boolean;
+  // AA-1347: ?shared=1, a shared trip opened in the planner; its stops are in the fragment (SharedPrefill)
+  shared?: boolean;
   // AA-1223: the trip-length range the planner accepts (CIS settings via lib/dayRange.ts; the default when absent)
   dayRange?: DayRange;
   // AA-1264: the hand-off switch (CIS setting tripplanner.handoff.advisor_demo, lib/advisorDemo.ts advisorDemoOf; the
@@ -363,7 +370,7 @@ export function TripProvider({
   );
 
   const applyRoute = useCallback(
-    async (p: RouteProposal) => {
+    async (p: PinnedRoute) => {
       const ids = p.days.map((d) => d.component_id).filter((x): x is string => !!x);
       if (ids.length === 0) return false;
       const res = await api.applyRoute(tripId, sessionId, ids);

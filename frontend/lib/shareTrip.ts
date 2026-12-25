@@ -9,6 +9,13 @@
 //
 // Added days: `n<i>` = an extra night after stop i (0-based), `f` = a free day, `e` = an extra day at the end.
 
+// AA-1347: the link has no trip name (the planner keeps none), so the page names the trip from its days and countries
+// (tripTitle) and draws the stops the catalog answers (mapPoints). `plannerHref` is the way on: the same fragment on the
+// planner (`/plan?shared=1#…`), which puts these stops on the recipient's own trip (components/SharedPrefill.tsx).
+
+import type { MapPoint } from "./tourMap";
+import type { StopDetail } from "./api";
+
 export const SHARE_VERSION = "1";
 export const MAX_SHARED_STOPS = 50;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -66,6 +73,52 @@ export function sharePath(tenantSlug: string | null): string {
 /** The full link to copy. */
 export function shareUrl(origin: string, tenantSlug: string | null, fragment: string): string {
   return `${origin.replace(/\/$/, "")}${sharePath(tenantSlug)}#${fragment}`;
+}
+
+// --- the page's name, map and way on (AA-1347) --------------------------------------------------------------------
+
+const MAX_NAMED_COUNTRIES = 3; // more than this reads as a list, not a name
+
+/** The page's name for the trip: "9 days in Laos and Vietnam" ("9-day trip" when no stop names its country). */
+export function tripTitle(days: number, countries: readonly (string | null | undefined)[]): string {
+  const all = [...new Set(countries.map((c) => c?.trim()).filter((c): c is string => !!c))];
+  if (all.length === 0) return days > 0 ? `${days}-day trip` : "Trip plan";
+  const named = all.length > MAX_NAMED_COUNTRIES ? all.slice(0, MAX_NAMED_COUNTRIES - 1) : all;
+  const parts = all.length > named.length ? [...named, `${all.length - named.length} more countries`] : named;
+  const where = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return days > 0 ? `${days} ${days === 1 ? "day" : "days"} in ${where}` : `Trip in ${where}`;
+}
+
+/** The stops with a point, in trip order; two stops in a row at one place are one pin. */
+export function mapPoints(
+  stops: readonly Pick<StopDetail, "name" | "destination_name" | "lat" | "lng" | "precision" | "located_by">[],
+): MapPoint[] {
+  const out: MapPoint[] = [];
+  for (const s of stops) {
+    if (typeof s.lat !== "number" || typeof s.lng !== "number") continue;
+    const last = out[out.length - 1];
+    if (last && last.lat === s.lat && last.lng === s.lng) continue;
+    out.push({
+      name: s.destination_name ?? s.name,
+      lat: s.lat,
+      lng: s.lng,
+      precision: (s.precision ?? null) as MapPoint["precision"],
+      located_by: (s.located_by ?? null) as MapPoint["located_by"],
+    });
+  }
+  return out;
+}
+
+/** The planner opened with this trip: the served stops and the added days (one after a stop that is gone is dropped). */
+export function plannerHref(planHref: string, shared: SharedTrip, served: (id: string) => boolean): string {
+  const fragment = encodeShare(
+    shared.ids.filter(served).map((id) => ({ component_id: id })),
+    shared.added.map((a) => ({
+      kind: a.kind,
+      after_component_id: a.afterIndex === null ? null : (shared.ids[a.afterIndex] ?? null),
+    })),
+  );
+  return `${planHref}?shared=1#${fragment}`;
 }
 
 // --- calendar (.ics) --------------------------------------------------------------------------------------------

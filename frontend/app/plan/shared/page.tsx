@@ -3,13 +3,10 @@
 import type { Metadata } from "next";
 import Header from "@/components/Header";
 import SharedTripView from "@/components/SharedTripView";
+import { sharedTripMetadata } from "@/lib/brand";
 
-export const metadata: Metadata = {
-  title: "Shared trip",
-  description: "A trip plan built from real Adventure Asia tours, shared read-only.",
-  // A personal plan someone shared: keep it out of search results (as /plan).
-  robots: { index: false, follow: false },
-};
+// AA-1347: the link preview (og:title, og:image) and noindex (a plan someone shared stays out of search results).
+export const metadata: Metadata = sharedTripMetadata(null);
 
 export default function SharedTripPage() {
   return (

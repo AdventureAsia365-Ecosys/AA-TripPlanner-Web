@@ -242,6 +242,33 @@ export function tenantMetadata(site: TenantMetaSite | null) {
   };
 }
 
+/** AA-1347: the link preview picture of a shared trip: neutral (no brand, no trip content), the same for every link. */
+export const SHARED_TRIP_IMAGE = { url: "/brand/shared-trip-preview.png", width: 1200, height: 630, alt: "A route with stops on a map" };
+
+/**
+ * AA-1347: the metadata of the shared trip page, `site` = the agency (null: Adventure Asia's planner). The trip is in the
+ * link's fragment, which no browser or preview robot sends to a server, so the preview is the same for every link of a
+ * planner and can hold nothing of the trip or the traveller. A page's openGraph replaces the layout's whole object, so
+ * the site name (and the agency's locale) are set again here. Always noindex.
+ */
+export function sharedTripMetadata(site: TenantMetaSite | null) {
+  const name = site?.name ?? AA_NAME;
+  const description = site
+    ? `A trip plan day by day: see the stops on a map and contact ${name} about it.`
+    : `A trip plan built from real ${AA_NAME} tours, shared read-only: see the stops on a map, day by day.`;
+  return {
+    title: "Shared trip",
+    description,
+    robots: { index: false, follow: false },
+    openGraph: {
+      ...(site ? tenantMetadata(site) : AA_SITE_METADATA).openGraph,
+      title: `Shared trip plan · ${name}`,
+      description,
+      images: [SHARED_TRIP_IMAGE],
+    },
+  };
+}
+
 // AA-1160: the agency's words in Vietnamese (the same keys as agencyCopy; lib/plannerI18n.test.ts compares them).
 function agencyCopyVi(agency: string): BrandCopy {
   const itinerary =

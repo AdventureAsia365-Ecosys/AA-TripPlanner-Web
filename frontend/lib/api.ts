@@ -102,6 +102,10 @@ export interface StopDetail {
   destination_name: string | null;
   country: string | null;
   precision: string | null;
+  // AA-1347: the place's point for the share view's map; null for a hidden place, absent in an older answer.
+  located_by?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   photo_url: string | null;
   photo_url_small: string | null;
   // AA-1439: the tour's published day count, first / last stop day and stop day count (lib/tripDays.ts); absent in an

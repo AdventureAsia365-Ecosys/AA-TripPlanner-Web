@@ -18,9 +18,9 @@ ids that now lead to one stop are two entries. The answer still depends on the a
 
 Reads the stops from the CIS catalog views TripPlanner already reads (``catalog.v_tour_component`` joined to
 ``catalog.v_destination``, the same join as the assembly Lambda's itinerary; root ADR 0001). A stop whose tour is not
-served any more, and that no redirect leads to a served stop, is simply absent (the views carry live tours only). No
-point is returned: the share view draws no map, and a place CIS hides (``geo_status = 'suspect'``, AA-997) keeps its
-name and photo only. Catalog data only (no trip, no guest, no PII), so the answer is CDN-cacheable like
+served any more, and that no redirect leads to a served stop, is simply absent (the views carry live tours only).
+AA-1347: the place's point (``lat`` / ``lng``) and who located it are returned for the share view's static map; a place
+CIS hides (``geo_status = 'suspect'``, AA-997) keeps its name and photo only, its point is None. Catalog data only (no trip, no guest, no PII), so the answer is CDN-cacheable like
 ``/browse/shapes``: the same id set gives the same answer until the catalog changes.
 """
 from __future__ import annotations
@@ -28,6 +28,7 @@ from __future__ import annotations
 from typing import Any, Optional, Protocol
 
 from backend.browse.catalog import fetch_place_read, photo_url
+from backend.browse.destinations import location_hidden
 from backend.browse.shapes import ShapesError, parse_ids
 from backend.shared import component_ids, tour_days
 
@@ -48,7 +49,7 @@ STOPS_SQL = """
     SELECT c.component_id::text AS id, c.name, c.activity, c.duration_hint,
            c.source_id AS source_tour_id, c.day_index AS source_day_index,
            c.destination_id::text AS destination_id, d.name AS destination_name, d.country,
-           d.precision, d.cover_photo_path
+           d.precision, d.cover_photo_path, d.lat, d.lng, d.located_by, d.geo_status
     FROM c
     JOIN catalog.v_destination d ON d.destination_id = c.destination_id
     WHERE d.destination_id = ANY (ARRAY(SELECT k.destination_id FROM c k))
@@ -65,6 +66,7 @@ class StopsError(ValueError):
 
 def _stop(r: Any) -> dict:
     path: Optional[str] = r["cover_photo_path"]
+    hidden = location_hidden(r)   # AA-997: never the point of a place CIS hides
     return {
         "id": r["id"],
         "name": r["name"],
@@ -76,6 +78,9 @@ def _stop(r: Any) -> dict:
         "destination_name": r["destination_name"],
         "country": r["country"],
         "precision": r["precision"],
+        "located_by": None if hidden else r["located_by"],
+        "lat": None if hidden else r["lat"],
+        "lng": None if hidden else r["lng"],
         # None = the place has no CIS photo yet: the client shows the activity icon tile instead.
         "photo_url": photo_url(path, "large"),
         "photo_url_small": photo_url(path, "small"),

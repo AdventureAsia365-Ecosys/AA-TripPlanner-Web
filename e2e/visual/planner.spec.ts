@@ -81,7 +81,7 @@ const NO_ADDONS = { trip_id: IDS.tripId, days: [], prices_shown: false };
 // addons: the body of GET /api/trip/addons (default: no add-on); a pick answers it again with that add-on selected.
 async function mockApis(
   page: Page,
-  opts: { tripStatus?: number; holdReorders?: boolean; addons?: unknown } = {},
+  opts: { tripStatus?: number; holdReorders?: boolean; addons?: unknown; order?: string[] } = {},
 ): Promise<Mock> {
   const gates: { open: () => void; opened: Promise<void> }[] = [];
   const gate = (n: number) => {
@@ -103,7 +103,7 @@ async function mockApis(
     addonPicks: [],
   };
   let addons: unknown = opts.addons ?? NO_ADDONS;
-  let order = STOPS.map((s) => s.component_id);
+  let order = opts.order ?? STOPS.map((s) => s.component_id);
   await page.addInitScript((ids) => {
     try {
       window.localStorage.setItem("aa-tripplanner:ids", JSON.stringify(ids));
@@ -167,6 +167,7 @@ async function mockApis(
             id: s.component_id, name: s.name, activity: s.activity, duration_hint: null,
             source_tour_id: s.source_tour_id, source_day_index: s.source_day_index, destination_id: s.destination_id,
             destination_name: s.destination_name, country: "Laos", precision: "point",
+            located_by: "manual", lat: s.lat, lng: s.lng,
             // Pell has a CIS photo; the other places do not (their rows show the icon tile).
             photo_url: s.destination_name === "Pell" ? PHOTO : null,
             photo_url_small: s.destination_name === "Pell" ? PHOTO : null,
@@ -399,6 +400,7 @@ test("the share view shows the shared stops read-only, with print and calendar",
   await expect(days.locator("> li")).toHaveCount(3);
   await expect(days.locator("> li").first()).toContainText("Kayaking on Lake Miren");
   await expect(page.getByText("Extra night after Kayaking on Lake Miren")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("5 days in Laos");
   await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Add to calendar (.ics)" })).toBeDisabled();
   await page.getByLabel("First day").fill("2027-03-14");
@@ -430,6 +432,81 @@ test("a share link without a trip shows the kit empty state", async ({ page }) =
   const res = await page.goto("/plan/shared", { waitUntil: "load" });
   if (res?.status() === 202) await page.waitForLoadState("load");
   await expect(page.getByText("This link has no trip in it")).toBeVisible({ timeout: 20_000 });
+});
+
+// --- AA-1347: the shared trip page on both routes --------------------------------------------------------------------
+
+// The AA-hosted demo tenant serves the /{slug} route on every deployment; an agency's own page needs the slug of a served
+// agency (E2E_AGENCY_SLUG + E2E_AGENCY_NAME, e.g. the synthetic one).
+const AGENCY = { slug: process.env.E2E_AGENCY_SLUG ?? "", name: process.env.E2E_AGENCY_NAME ?? "" };
+const SHARED_ROUTES = [
+  { name: "/plan/shared", plan: "/plan", action: "Send to your agency", agency: false },
+  { name: "/{slug}/plan/shared (demo tenant)", plan: "/aa-tripplanner/plan", action: "Send to your agency", agency: false },
+  { name: "/{slug}/plan/shared (agency)", plan: `/${AGENCY.slug}/plan`, action: `Contact ${AGENCY.name}`, agency: true },
+];
+const MAX_CLS = 0.1; // Google's "good" limit, the issue's Done-when
+
+for (const r of SHARED_ROUTES) {
+  test(`shared trip on ${r.name}: named, mapped, one next step, nothing moves, a clean preview`, async ({ page }) => {
+    test.skip(r.agency && !(AGENCY.slug && AGENCY.name), "needs E2E_AGENCY_SLUG and E2E_AGENCY_NAME");
+    await mockApis(page);
+    // The stops land well after the first paint, and the map picture is a stand-in (no Mapbox request).
+    await page.route("**/api/browse?resource=stops**", async (route) => {
+      await new Promise((done) => setTimeout(done, 700));
+      await route.fallback();
+    });
+    await page.route("https://api.mapbox.com/styles/**/static/**", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    await page.addInitScript(() => {
+      const w = window as unknown as { cls: number };
+      w.cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as { value: number }[]) w.cls += e.value;
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    const frag = new URLSearchParams({ v: "1", s: [A, B, C, D].join("."), d: "f" }).toString();
+    const res = await page.goto(`${r.plan}/shared#${frag}`, { waitUntil: "load" });
+    if (res?.status() === 202) await page.waitForLoadState("load");
+    await expect(page.getByTestId("shared-days")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("4 days in Laos");
+    await expect(page.locator('img[alt="Map: 4 days in Laos"]'), "needs a build with the Mapbox token").toBeVisible();
+    const step = page.getByTestId("shared-next-step");
+    await expect(step).toHaveCount(1);
+    await expect(step).toHaveText(r.action);
+    await expect(step).toHaveAttribute("href", `${r.plan}?shared=1#${frag}`);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { cls: number }).cls)).toBeLessThan(MAX_CLS);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    const meta = (key: string) => page.locator(`meta[property="${key}"], meta[name="${key}"]`).first().getAttribute("content");
+    expect(await meta("og:title")).toContain("Shared trip plan");
+    expect(await meta("og:image")).toMatch(/^https?:\/\/.+\/brand\/shared-trip-preview\.png$/);
+    expect(await meta("robots")).toContain("noindex");
+  });
+}
+
+test("a shared trip opened in the planner asks before it joins a trip that has stops", async ({ page }) => {
+  const mock = await mockApis(page);
+  const E = "4e5f6a7b-8c9d-4e0f-8a1b-3c4d5e6f7a8b";
+  const frag = new URLSearchParams({ v: "1", s: [D, E].join(".") }).toString();
+  const res = await page.goto(`/plan?shared=1#${frag}`, { waitUntil: "load" });
+  if (res?.status() === 202) await page.waitForLoadState("load");
+  const box = page.getByTestId("shared-prefill");
+  await expect(box).toContainText("Add the shared trip (2 places) to your current trip?", { timeout: 20_000 });
+  expect(mock.applied).toEqual([]);
+  await box.getByRole("button", { name: "Not now" }).click();
+  await expect(box).toHaveCount(0);
+  expect(new URL(page.url()).search + new URL(page.url()).hash).toBe("");
+  expect(mock.applied).toEqual([]);
+});
+
+test("a shared trip opened in the planner goes straight onto an empty trip", async ({ page }) => {
+  const mock = await mockApis(page, { order: [] });
+  const frag = new URLSearchParams({ v: "1", s: [D, A].join(".") }).toString();
+  const res = await page.goto(`/plan?shared=1#${frag}`, { waitUntil: "load" });
+  if (res?.status() === 202) await page.waitForLoadState("load");
+  await expect.poll(() => mock.applied, { timeout: 20_000 }).toEqual([[D, A]]);
+  await expect(page.getByTestId("day-list")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).toBe("");
 });
 
 // --- AA-1041 slice 2: the planning chat ----------------------------------------------------------------------------
