@@ -7,6 +7,8 @@
 // line that says so, never an empty map. AA's own planner and the AA-hosted demo tenant have no start page.
 // No next/* import, so `npm test` runs it.
 import type { TourList } from "./catalogTypes.ts";
+import type { LeadBody } from "./leadForm.ts";
+import type { CustomDay } from "./types.ts";
 import type { PlanIntent } from "./useTrip";
 
 /** What the page asked of the planner that the start page would hide: a tour, a shared trip or "send my trip". */
@@ -75,4 +77,31 @@ export function markOpenTrip(slug: string, tripId: string | null): void {
   } catch {
     /* storage blocked: the saved trip is found when it is read */
   }
+}
+
+export interface RequestTrip<A> {
+  customDays: readonly CustomDay[];
+  addDay: (kind: "free_day") => Promise<boolean>;
+  removeDay: (dayId: string) => Promise<boolean>;
+  sendLead: (lead: LeadBody) => Promise<A>;
+}
+
+/**
+ * Send a request to an agency with no tour. The planner's hand-off needs a trip with a day in it, and answers a trip
+ * that did not change since its last hand-off with that first one (`already_sent`, nothing new stored). So each new
+ * request gets a new free day in place of the earlier ones, and the agency receives it. `tried` is the last request
+ * sent from this page: the same answers sent again after a failure keep their day, so a hand-off whose answer was lost
+ * is not stored twice. `answer` is null when the trip could not be prepared (nothing was sent).
+ */
+export async function sendRequest<A>(
+  trip: RequestTrip<A>, lead: LeadBody, tried: string | null,
+): Promise<{ answer: A | null; tried: string | null }> {
+  const key = JSON.stringify(lead);
+  if (key !== tried) {
+    for (const d of trip.customDays) {
+      if (d.kind === "free_day" && !(await trip.removeDay(d.day_id))) return { answer: null, tried };
+    }
+    if (!(await trip.addDay("free_day"))) return { answer: null, tried };
+  }
+  return { answer: await trip.sendLead(lead), tried: key };
 }

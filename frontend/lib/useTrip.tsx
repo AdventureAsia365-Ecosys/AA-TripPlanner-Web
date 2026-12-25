@@ -113,8 +113,9 @@ interface TripState {
   applyRoute: (p: PinnedRoute) => Promise<boolean>;
   // AA-1041 slice 2: apply a planning chat proposal (removes, then apply-route); false when a step failed.
   applyChatProposal: (p: ChatProposal) => Promise<boolean>;
-  addDay: (kind: CustomDay["kind"], afterComponentId?: string) => Promise<void>;
-  removeDay: (dayId: string) => Promise<void>;
+  // Both answer whether the change was saved.
+  addDay: (kind: CustomDay["kind"], afterComponentId?: string) => Promise<boolean>;
+  removeDay: (dayId: string) => Promise<boolean>;
   // AA-812: what the visitor asked for before reaching the planner (home search or a tour page),
   // from the /plan query string. Pre-fills the route finder; never changes the trip on its own.
   intent: PlanIntent;
@@ -416,6 +417,7 @@ export function TripProvider({
     async (kind: CustomDay["kind"], afterComponentId?: string) => {
       const days = await api.addDay(tripId, sessionId, kind, afterComponentId);
       if (days) setCustomDays(days);
+      return days !== null;
     },
     [tripId, sessionId],
   );
@@ -424,6 +426,7 @@ export function TripProvider({
     async (dayId: string) => {
       const days = await api.removeDay(tripId, sessionId, dayId);
       if (days) setCustomDays(days);
+      return days !== null;
     },
     [tripId, sessionId],
   );

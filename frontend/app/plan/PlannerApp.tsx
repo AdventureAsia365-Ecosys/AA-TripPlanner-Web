@@ -337,7 +337,7 @@ function useOpenTrip(agencySlug: string | null, noTours: boolean): boolean | nul
     () => agencySlug !== null && openTripMark(agencySlug) === tripId,
     () => false,
   );
-  // A free day alone is a request of an agency without tours (AgencyStart NoTours): its page says it was sent.
+  // A free day alone is a request sent to an agency without tours (AgencyStart NoTours): its page takes another one.
   const stops = itinerary.length + unavailableStops.length + (noTours ? 0 : customDays.length);
   useEffect(() => {
     if (agencySlug && ready && !loadFailed) markOpenTrip(agencySlug, stops > 0 ? tripId : null);

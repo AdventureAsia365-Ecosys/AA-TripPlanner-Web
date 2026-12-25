@@ -7,16 +7,16 @@
 // request form instead. Nothing here names Adventure Asia or a supplier; the agency's own "from" prices are read after
 // the cards show, never cached (lib/dayAddons.ts agencyPricesOf), in a place kept free so nothing moves.
 // The agency's mark is the one of its tab icon (lib/agencyIcon.ts): the tenant contract carries no logo or intro text.
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Header, { type HeaderAgency } from "@/components/Header";
 import LeadForm from "@/components/LeadForm";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { fetchCatalogTours } from "@/lib/api";
-import type { AgencyStartData } from "@/lib/agencyStart";
+import { sendRequest, type AgencyStartData } from "@/lib/agencyStart";
 import type { TourCard } from "@/lib/catalogTypes";
 import { agencyPricesOf, priceText, type DayAddonPrice } from "@/lib/dayAddons";
 import type { LeadBody } from "@/lib/leadForm";
-import { PLANNER, START, TOURS, TRIP, formatDaysIn } from "@/lib/planner.messages";
+import { PLANNER, START, TOURS, formatDaysIn } from "@/lib/planner.messages";
 import { tenantRequestHeaders } from "@/lib/plannerTenant";
 import { TOUR_PAGE_SIZE, tenantPlanHref } from "@/lib/tenantTours";
 import { coverAlt } from "@/lib/text";
@@ -149,24 +149,25 @@ function Tours({ agency, first, total }: { agency: HeaderAgency; first: readonly
   );
 }
 
-// An agency with no tour here: the request form of its planner. A request needs a trip (assembly `empty_trip`), so a
-// trip without a day gets one free day; the traveller's own words go in the message.
+// An agency with no tour here: the request form of its planner. A request needs a trip (assembly `empty_trip`), so each
+// new one gets a free day of its own (lib/agencyStart.ts sendRequest); the traveller's own words go in the message.
+// After a reload the form is back, for another request.
 function NoTours({ agency }: { agency: HeaderAgency }) {
   const t = usePlannerT(START);
-  const tr = usePlannerT(TRIP);
-  const { ready, status, itinerary, customDays, addDay, sendLead } = useTrip();
+  const { ready, customDays, addDay, removeDay, sendLead } = useTrip();
   const [done, setDone] = useState<string | null>(null);
+  const tried = useRef<string | null>(null);
   const send = async (lead: LeadBody) => {
-    if (itinerary.length === 0 && customDays.length === 0) await addDay("free_day");
-    return sendLead(lead);
+    const r = await sendRequest({ customDays, addDay, removeDay, sendLead }, lead, tried.current);
+    tried.current = r.tried;
+    return r.answer ?? { status: 0, body: {} };
   };
-  const sent = done ?? (status === "sent" ? tr("sentToAgency", agency.name) : null);
   return (
     <div className="mx-auto max-w-xl" data-testid="start-empty">
       <EmptyState title={t("emptyTitle", agency.name)}>{t("emptyBody")}</EmptyState>
       <div className="mt-5 rounded-card border border-k-line bg-k-card p-5">
-        {sent ? (
-          <p role="status" className="text-body text-k-ink">{sent}</p>
+        {done ? (
+          <p role="status" className="text-body text-k-ink">{done}</p>
         ) : (
           <fieldset disabled={!ready} className="min-w-0">
             <LeadForm agency={agency.name} onSend={send} onDone={setDone} />
