@@ -9,7 +9,10 @@ Every Lambda and web source file is scanned, comments left out:
 """
 from __future__ import annotations
 
+import ast
+import io
 import re
+import tokenize
 from pathlib import Path
 
 import pytest
@@ -24,12 +27,33 @@ SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
 SKIP_DIRS = {"node_modules", ".next", ".venv", "tests", "__pycache__", "out", "coverage"}
 
 
+def _python_code(text: str) -> str:
+    """Python source without comments and docstrings, read by the parser: any other string (SQL, a URL) stays."""
+    lines = text.split("\n")
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        if token.type == tokenize.COMMENT:
+            row, col = token.start
+            lines[row - 1] = lines[row - 1][:col]
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if ast.get_docstring(node, clean=False) is None:
+            continue
+        doc = node.body[0]
+        first, last = doc.lineno - 1, doc.end_lineno - 1
+        before = lines[first].encode()[: doc.col_offset].decode()  # the parser counts columns in bytes
+        after = lines[last].encode()[doc.end_col_offset :].decode()
+        lines[first : last + 1] = [before, *[""] * (last - first)]
+        lines[last] += after
+    return "\n".join(lines)
+
+
 def _strip_comments(text: str, suffix: str) -> str:
-    """The code without whole-line comments and docstrings; a trailing comment stays (stricter)."""
+    """The code without comments and docstrings; in web code a comment beside code stays (stricter)."""
     if suffix == ".py":
-        text = re.sub(r'(?m)^([ \t]*)"""(?:.|\n)*?"""[ \t]*$', "", text)
-        return re.sub(r"(?m)^[ \t]*#.*$", "", text)
-    text = re.sub(r"(?m)^[ \t]*\{?/\*(?:.|\n)*?\*/\}?[ \t]*$", "", text)
+        return _python_code(text)
+    # A block comment ends at its own first "*/", so a match never runs over code into the next comment.
+    text = re.sub(r"(?m)^[ \t]*\{?/\*(?:(?!\*/)(?:.|\n))*\*/\}?[ \t]*$", "", text)
     return re.sub(r"(?m)^[ \t]*//.*$", "", text)
 
 
@@ -65,9 +89,32 @@ def test_no_source_builds_a_photo_url_on_a_cis_host():
     ("frontend/components/X.tsx", "<img src={`https://api-cis.example${p.path}`} />"),
     ("frontend/lib/photoResolve.ts", "const u = `${base}/content/photos/${id}`;"),
     ("frontend/lib/tourPreview.ts", "const photoUrl = DEFAULT_CIS_PUBLIC_API_BASE + p.path;"),
+    ("frontend/lib/x.ts", "/* a */ const u = CIS_PUBLIC_API_BASE + path;\n/* b */"),
+    ("backend/browse/x.py", 'def f(): "doc"; return "https://api-cis.example" + path'),
 ])
 def test_the_guard_catches_a_joined_url(rel, code):
     assert findings(rel, code)
+
+
+PHOTO_BASE = 'PHOTO_BASE = "https://api-cis.example/content/photos/"'
+
+
+def test_the_guard_reads_the_code_after_a_triple_quoted_constant():
+    code = f'SQL = """\nSELECT 1\n"""\n{PHOTO_BASE}\n\n\ndef f():\n    """What f does."""\n    return SQL\n'
+    assert len(findings("backend/browse/x.py", code)) == 2
+
+
+@pytest.mark.parametrize("rel", ["backend/browse/catalog.py", "backend/browse/covers.py", "backend/browse/stops.py",
+                                 "backend/browse/tenant_tours.py", "backend/browse/destinations.py"])
+def test_the_guard_reads_every_part_of_the_photo_readers(rel):
+    """A photo base written before any top-level statement, or at the end, of the real file is found."""
+    text = (ROOT / rel).read_text(encoding="utf-8")
+    lines = text.splitlines()
+    # After the docstring and the __future__ import, which stay first; a decorated function starts at the decorator.
+    starts = [min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))]) for n in ast.parse(text).body[2:]]
+    assert len(starts) > 3
+    assert [at for at in [*starts, len(lines) + 1]
+            if not findings(rel, "\n".join([*lines[:at - 1], PHOTO_BASE, *lines[at - 1:]]))] == []
 
 
 @pytest.mark.parametrize("rel, code", [
