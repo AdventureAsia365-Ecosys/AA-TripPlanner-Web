@@ -31,7 +31,6 @@
   "frontend/components/MapView.tsx::MapView.useCallback().run": 14,
   "frontend/components/PlanPrefill.tsx::PlanPrefill": 20,
   "frontend/components/RoutePlanner.tsx::RoutePlanner": 14,
-  "frontend/components/SharedTripView.tsx::SharedTripView": 30,
   "frontend/components/TourListPane.tsx::TourListPane": 21,
   "frontend/components/TourListPane.tsx::TourListPane.map()#2": 11,
   "frontend/components/TripPanel.tsx::TripPanel": 55,
