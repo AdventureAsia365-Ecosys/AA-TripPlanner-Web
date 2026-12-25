@@ -29,6 +29,7 @@ asyncpg = pytest.importorskip("asyncpg")
 from backend.browse import stops as stops_mod  # noqa: E402
 from backend.shared import tour_days  # noqa: E402
 from backend.tests.test_places_source_pg import (  # noqa: E402,F401  (pytest fixtures used by name)
+    D,
     _get,
     catalog_rows,
     load_catalog_views,
@@ -201,3 +202,22 @@ async def test_aa1439_tour_days_read_over_the_views(pool):
     (stop,) = body["stops"]
     assert (stop["tour_days"], stop["tour_first_stop_day"], stop["tour_last_stop_day"], stop["tour_stop_days"]) == (
         4, 1, 4, 4)
+
+
+async def test_aa1041_stops_read_over_the_views(pool):
+    """AA-1041: /browse/stops runs its join over the catalog views; a place photo comes with the URL CIS publishes, a place
+    without one gives None (the planner shows the activity icon), an unknown id is simply absent."""
+    await pool.execute("UPDATE catalog.v_destination SET cover_url_large = 'https://img.example/abc-1600.webp', "
+                       "cover_url_small = 'https://img.example/abc-600.webp' WHERE destination_id = $1", D["LPB"])
+    rows = await pool.fetch("SELECT component_id, destination_id FROM catalog.v_tour_component "
+                            "WHERE destination_id = ANY($1::uuid[]) ORDER BY component_id", [D["LPB"], D["VTE"]])
+    ids = [str(r["component_id"]) for r in rows][:3] + [str(uuid.UUID(int=999))]
+    status, body = await _get(pool, "/browse/stops", {"ids": ",".join(ids)})
+    assert status == 200 and len(body["stops"]) == 3
+    for s in body["stops"]:
+        if s["destination_id"] == str(D["LPB"]):
+            assert s["photo_url"] == "https://img.example/abc-1600.webp"
+            assert s["photo_url_small"] == "https://img.example/abc-600.webp" and s["destination_name"] == "Luang Prabang"
+        else:
+            assert s["photo_url"] is None and s["destination_name"] == "Vientiane"
+        assert s["source_tour_id"] in ("src-a", "src-b") and isinstance(s["source_day_index"], int)

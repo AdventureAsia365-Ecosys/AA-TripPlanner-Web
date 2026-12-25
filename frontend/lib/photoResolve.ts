@@ -222,6 +222,20 @@ export interface PhotoSizes {
   small?: string | null;
 }
 
+// The URL of each size: from the one URL of the CIS photo route, else the files the catalog sent.
+function heroSizes(p: PhotoSizes | null | undefined) {
+  if (!p?.large) return null;
+  if (!isPhotoRoute(p.large)) return { large: p.large, small: p.small, medium: p.medium };
+  const at = (size: PhotoSize) => sizedPhotoUrl(p.large, size);
+  return { large: at("large") as string, small: at("small"), medium: at("medium") };
+}
+
+// The 960 w file, or null: a route URL counts only when it redirects to a file.
+async function resolveMedium(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  return isPhotoRoute(url) ? resolveRedirect(url) : url;
+}
+
 // A page hero from one catalog photo: the variants resolved in parallel, as a srcset (600 w / [960 w] / 1600 w;
 // at 390 @2x the browser takes the large one). 960 w only when it is a file of its own: the catalog redirects
 // `size=medium` to one, or sends its URL (it repeats the large file when the photo has no 960 w). The CIS photo route
@@ -229,17 +243,10 @@ export interface PhotoSizes {
 // file for all sizes (a hand-made cover) has no srcset. CDN files are served same-origin (sameOriginPhotoUrl); a URL
 // that stays on another host (the catalog URL after a failed lookup) keeps a preconnect.
 export async function resolveHeroPhoto(photo: PhotoSizes | string | null | undefined): Promise<HeroPhoto | null> {
-  const p: PhotoSizes = typeof photo === "string" ? { large: photo } : (photo ?? { large: null });
-  if (!p.large) return null;
-  const route = isPhotoRoute(p.large);
-  const large = sizedPhotoUrl(p.large, "large") as string;
-  const small = route ? sizedPhotoUrl(p.large, "small") : p.small;
-  const medium = route ? sizedPhotoUrl(p.large, "medium") : p.medium;
-  const [l, s, m] = await Promise.all([
-    resolvePhotoUrl(large),
-    resolvePhotoUrl(small),
-    medium && isPhotoRoute(medium) ? resolveRedirect(medium) : (medium ?? null),
-  ]);
+  const sizes = heroSizes(typeof photo === "string" ? { large: photo } : photo);
+  if (!sizes) return null;
+  const { large, small, medium } = sizes;
+  const [l, s, m] = await Promise.all([resolvePhotoUrl(large), resolvePhotoUrl(small), resolveMedium(medium)]);
   const src = sameOriginPhotoUrl(l ?? large);
   const other = (u: string | null) => {
     const own = u ? sameOriginPhotoUrl(u) : null;

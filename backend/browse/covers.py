@@ -12,6 +12,20 @@ import hashlib
 from typing import Any, Iterable, Optional
 
 
+def photo_sizes(p: Any) -> dict:
+    """The URL fields of one photo of a tour page, from a v_tour_photo row."""
+    return {"url": p["url_large"] or None, "url_medium": p["url_medium"] or None, "url_small": p["url_small"] or None}
+
+
+def country_hero(cards: list[dict], photos: list[dict]) -> dict:
+    """The hero of a country page in each size: the first card with a cover of its own, else the first gallery photo."""
+    cover = next((c for c in cards if c["cover_url"]), None)
+    if cover:
+        return {k: cover[k] for k in ("cover_url", "cover_url_medium", "cover_url_small")}
+    first = photos[0] if photos else {}
+    return {"cover_url": first.get("url"), "cover_url_medium": None, "cover_url_small": first.get("url_small")}
+
+
 def main_destinations(rows: Iterable[Any]) -> dict[str, list[tuple[str, Optional[str]]]]:
     """Per tour, its destinations ranked as the "main" one first: most itinerary days there, then
     the earliest day (a place with no day number last), then the name. -> {tour_id: [(id, name)]}"""

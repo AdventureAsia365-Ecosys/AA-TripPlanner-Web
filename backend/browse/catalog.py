@@ -303,11 +303,6 @@ SERVED_SLUGS_SQL = """
 
 # --- small value helpers ----------------------------------------------------------------------
 
-def photo_sizes(p: Any) -> dict:
-    """The URL fields of one photo of a tour page, from a v_tour_photo row."""
-    return {"url": p["url_large"] or None, "url_medium": p["url_medium"] or None, "url_small": p["url_small"] or None}
-
-
 def _iso(v: Any) -> Any:
     if isinstance(v, (datetime, date)):
         return v.isoformat()
@@ -759,12 +754,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     name = cards[0]["country"]
     # Hero: a tour's own cover, else the first place photo of the gallery (taken before the
     # listed tours get their destination fallbacks, so a tour photo always wins).
-    cover = next((c for c in cards if c["cover_url"]), None)
-    if cover:
-        hero = {k: cover[k] for k in ("cover_url", "cover_url_medium", "cover_url_small")}
-    else:
-        first = photos[0] if photos else {}
-        hero = {"cover_url": first.get("url"), "cover_url_medium": None, "cover_url_small": first.get("url_small")}
+    hero = country_hero(cards, photos)
     # AA-1342: every tour of the country (the page lists, filters and pages them all; the S300 audit found 12 of 81
     # shown), each with its filter facts. Same reads as before: the cover fallback now runs over the whole list with
     # the place rows already read (one destination-cover read for more ids), and `tours` stays the featured first page.
@@ -803,4 +793,5 @@ async def sitemap(*, pool: Any) -> dict:
 
 
 # AA-1345: the cover fallback lives in its own module; it reads this module's SQL and helpers at call time.
-from backend.browse.covers import country_pick, fill_fallback_covers, main_destinations  # noqa: E402,F401
+from backend.browse.covers import (  # noqa: E402,F401
+    country_hero, country_pick, fill_fallback_covers, main_destinations, photo_sizes)
