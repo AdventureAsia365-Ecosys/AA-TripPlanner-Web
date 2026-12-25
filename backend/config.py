@@ -99,11 +99,6 @@ TENANT_ASSERTION_MAX_GRACE_S = 7 * 24 * 3600
 # assertions cannot turn into a Secrets Manager read each.
 TENANT_ASSERTION_REFRESH_MIN_AGE_S = 30  # technical-constant: secret re-read throttle, auth perimeter (audit 4.6)
 
-# --- CIS public API (AA-812) ---
-# Base URL that catalog photo paths are relative to: {base}{path}?size=large|small (CIS
-# migration 200). Browse responses carry absolute photo URLs built from it.
-CIS_PUBLIC_API_BASE = _get("CIS_PUBLIC_API_BASE", "https://api-cis.lumiguides.it.com")
-
 # --- Bedrock ---
 # Region for all Bedrock calls (acc2 and acc3 are both us-west-1).
 BEDROCK_REGION = _get("BEDROCK_REGION", "us-west-1")

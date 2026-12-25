@@ -6,7 +6,7 @@ from backend.browse import catalog as cat
 from backend.tests import catalog_fixture as fx
 
 _INVENTED_POOL = [{"destination_id": f"00000000-0000-4000-8000-{i:012d}", "name": f"Lumen Valley {i}",
-                   "country": "Arcadia", "cover_photo_path": f"/content/photos/00000000-0000-4000-8000-{i:012d}"}
+                   "country": "Arcadia"}
                   for i in range(1, 7)]
 _INVENTED_TOURS = [f"11111111-0000-4000-8000-{i:012d}" for i in range(1, 41)]
 

@@ -25,7 +25,8 @@ import { slugify } from "./text.ts";
 export const PREVIEW_CONTRACT = "catalog.tour.preview";
 export const PREVIEW_SUBKEY_LABEL = "aa.tour-preview.v1";
 export const PREVIEW_TOKEN_RE = /^tp1\.[A-Za-z0-9_-]{16,400}\.[A-Za-z0-9_-]{43}$/;
-// Same default as the browse Lambda's CIS_PUBLIC_API_BASE (backend/config.py); the web task may set its own.
+// The CIS API host, for the two calls the web task makes to CIS: this preview read and the Web Vitals ingest
+// (lib/webVitalsRoute.ts). Never for a photo: photo URLs come finished from the catalog (AA-1480).
 export const DEFAULT_CIS_PUBLIC_API_BASE = "https://api-cis.lumiguides.it.com";
 // technical-constant: the max_value of CIS setting cis.content.manual_tour.preview_ttl_minutes (CIS 508), in seconds
 export const PREVIEW_MAX_LIFETIME_S = 240 * 60;

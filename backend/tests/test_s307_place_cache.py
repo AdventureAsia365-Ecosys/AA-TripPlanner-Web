@@ -10,18 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from backend import config
 from backend.browse import catalog as cat
 from backend.browse import handler as h
 from backend.browse import place_cache
 from backend.tests import catalog_fixture as fx
 
 PAGE = "/browse/catalog/destinations/vietnam"
-
-
-@pytest.fixture(autouse=True)
-def _cis_base(monkeypatch):
-    monkeypatch.setattr(config, "CIS_PUBLIC_API_BASE", "https://cis.example/")
 
 
 @pytest.fixture

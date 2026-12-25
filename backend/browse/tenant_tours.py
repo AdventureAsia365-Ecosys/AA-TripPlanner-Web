@@ -39,7 +39,7 @@ TENANT_AI_GENERATOR = "Adventure Asia content writer"
 COLUMNS = """
     t.source_system, t.source_id, t.tour_id::text AS tour_id, t.slug, t.title, t.subtitle, t.summary, t.highlights,
     t.itinerary_text, t.seo_title, t.seo_meta, t.country, t.duration_raw, t.duration_days, t.best_time_to_go,
-    t.cover_photo_path, t.photo_count, t.version_id::text AS version_id, t.text_updated_at, t.human_edited,
+    t.photo_count, t.version_id::text AS version_id, t.text_updated_at, t.human_edited,
     t.content_hash
 """
 
@@ -58,6 +58,14 @@ BY_SLUG_SQL = f"""
     WHERE t.tenant_id = $1::uuid AND (t.slug = $2 OR ($3 <> '' AND left(replace(t.source_id, '-', ''), 8) = $3))
     ORDER BY (t.slug = $2) DESC
     LIMIT 1
+"""
+
+
+# AA-1480: the contract view carries the cover's path only, so the finished cover URLs of the tours shown are read from
+# the AA photo view: a tour's cover is its photo at position 1 (catalog.v_tour, CIS 566).
+COVERS_SQL = """
+    SELECT tour_id::text AS tour_id, url_large, url_medium, url_small
+    FROM catalog.v_tour_photo WHERE tour_id = ANY($1::uuid[]) AND position = 1
 """
 
 
@@ -102,9 +110,11 @@ def _card(r: Any) -> dict:
         "duration_raw": r["duration_raw"],
         "best_time_to_go": r["best_time_to_go"],
         "highlights": catalog._str_list(r["highlights"])[:3],
-        "cover_url": catalog.photo_url(r["cover_photo_path"], "large"),
-        "cover_url_small": catalog.photo_url(r["cover_photo_path"], "small"),
-        "cover_source": "tour" if r["cover_photo_path"] else None,
+        # filled by _own_covers for the tours of the page
+        "cover_url": None,
+        "cover_url_medium": None,
+        "cover_url_small": None,
+        "cover_source": None,
         "cover_place": None,
         "cover_country": None,
         "photo_count": r["photo_count"] or 0,
@@ -114,6 +124,17 @@ def _card(r: Any) -> dict:
         "updated_at": catalog._iso(r["text_updated_at"]),
         "ai": tenant_ai_mark(r["text_updated_at"], r["human_edited"]),
     }
+
+
+async def _own_covers(cards: list[dict], *, pool: Any) -> None:
+    """Give each card its tour's own cover, in place; a tour without one keeps None (fill_fallback_covers is next)."""
+    ids = [c["tour_id"] for c in cards]
+    covers = {r["tour_id"]: r for r in await pool.fetch(COVERS_SQL, ids)} if ids else {}
+    for c in cards:
+        r = covers.get(c["tour_id"])
+        if r and r["url_large"]:
+            c.update(cover_url=r["url_large"], cover_url_medium=r["url_medium"] or None,
+                     cover_url_small=r["url_small"] or None, cover_source="tour")
 
 
 async def _fetch(pool: Any, sql: str, *args: Any) -> Optional[list]:
@@ -158,6 +179,7 @@ async def list_tours(site: dict, q: dict, *, pool: Any) -> dict:
                  if (m := catalog.months_from_text(c["best_time_to_go"])) is None or q["month"] in m]
     cards = catalog.sort_cards(cards, q["sort"])
     page = cards[q["offset"]: q["offset"] + q["limit"]]
+    await _own_covers(page, pool=pool)
     await catalog.fill_fallback_covers(page, pool=pool)
     return {
         "filters": {k: q[k] for k in ("country", "min_days", "max_days", "month", "sort")},
@@ -180,7 +202,8 @@ async def tour_detail(site: dict, slug: str, *, pool: Any) -> Optional[dict]:
     if not rows:
         return None
     t = rows[0]
-    photos = await pool.fetch(catalog.TOUR_PHOTOS_SQL, t["tour_id"])
+    photos = await pool.fetch(catalog.TOUR_PHOTOS_SQL, t["tour_id"])     # in position order: the first is the cover
+    cover = catalog.photo_sizes(photos[0]) if photos else {"url": None, "url_medium": None, "url_small": None}
     out = {
         "contract": "catalog.tenant_tour",
         "version": 1,
@@ -201,8 +224,10 @@ async def tour_detail(site: dict, slug: str, *, pool: Any) -> Optional[dict]:
         "duration_raw": t["duration_raw"],
         "duration_days": t["duration_days"],
         "best_time_to_go": t["best_time_to_go"],
-        "cover_url": catalog.photo_url(t["cover_photo_path"], "large"),
-        "cover_source": "tour" if t["cover_photo_path"] else None,
+        "cover_url": cover["url"],
+        "cover_url_medium": cover["url_medium"],
+        "cover_url_small": cover["url_small"],
+        "cover_source": "tour" if cover["url"] else None,
         "cover_place": None,
         "cover_country": None,
         "photo_count": t["photo_count"] or 0,
@@ -211,7 +236,7 @@ async def tour_detail(site: dict, slug: str, *, pool: Any) -> Optional[dict]:
         "photos": [
             {"photo_id": p["photo_id"], "path": p["path"], "place_label": p["place_label"],
              "width": p["width"], "height": p["height"], "position": p["position"],
-             "url": catalog.photo_url(p["path"], "large"), "url_small": catalog.photo_url(p["path"], "small")}
+             **catalog.photo_sizes(p)}
             for p in catalog._unique_paths(photos)
         ],
     }

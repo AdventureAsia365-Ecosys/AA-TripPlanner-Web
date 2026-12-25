@@ -36,6 +36,7 @@ export interface TourCard {
   highlights: string[];
   cover_url: string | null;
   cover_url_small: string | null;
+  cover_url_medium?: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
   // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
@@ -83,6 +84,9 @@ export interface TenantTourDetail {
   duration_days: number | null;
   best_time_to_go: string | null;
   cover_url: string | null;
+  // AA-1480: the other sizes of the same photo (absent from an answer cached before).
+  cover_url_medium?: string | null;
+  cover_url_small?: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
   // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
@@ -128,6 +132,7 @@ export interface CatalogPhoto {
   width: number | null;
   height: number | null;
   url: string | null;
+  url_medium?: string | null; // AA-1480 (absent from an older answer)
   url_small: string | null;
 }
 
@@ -153,6 +158,9 @@ export interface TourDetail {
   // Whole itinerary text; the page shows it when `days` is empty (legacy, non-canonical text).
   itinerary_text: string | null;
   cover_url: string | null;
+  // AA-1480: the other sizes of the same photo (absent from an answer cached before).
+  cover_url_medium?: string | null;
+  cover_url_small?: string | null;
   cover_source: CoverSource;
   cover_place: string | null;
   // AA-1345: the fallback cover place's own country (absent from an older API; null for the tour's own cover).
@@ -209,6 +217,9 @@ export interface DestinationPage {
   max_days: number | null;
   top_activities: string[];
   cover_url: string | null;
+  // AA-1480: the other sizes of the same photo (absent from an answer cached before).
+  cover_url_medium?: string | null;
+  cover_url_small?: string | null;
   // The featured first page (12); `tour_list` is every tour of the country (AA-1342; absent from an older Lambda).
   tours: TourCard[];
   tour_list?: CountryTourEntry[];

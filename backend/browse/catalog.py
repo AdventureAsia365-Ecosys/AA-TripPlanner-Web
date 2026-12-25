@@ -54,10 +54,13 @@ def source_id_suffix(slug: str) -> str:
 # SQL twin of slugify() for the country column, so `sri-lanka` and `Sri Lanka` both match.
 _COUNTRY_SLUG_SQL = "trim(BOTH '-' FROM regexp_replace(lower(t.country), '[^a-z0-9]+', '-', 'g'))"
 
+# AA-1480 (CIS 566): the photo URLs are the finished ones of the catalog views (``url_*`` / ``cover_url_*``: one per size,
+# on the host the CIS setting cis.photos.public_host names). They are handed out as they are: nothing here puts a host in
+# front of a photo path (tests/test_aa1480_photo_host_guard.py). A photo's ``path`` stays its identity: ``_unique_paths``.
 CARD_COLUMNS = """
     t.source_id, t.tour_id::text AS tour_id, t.slug, t.title, t.subtitle, t.summary, t.country,
-    t.duration_days, t.duration_raw, t.best_time_to_go, t.highlights, t.cover_photo_path,
-    t.photo_count, t.lifecycle_stage, t.published_at, t.updated_at, t.text_updated_at
+    t.duration_days, t.duration_raw, t.best_time_to_go, t.highlights, t.cover_url_large,
+    t.cover_url_medium, t.cover_url_small, t.photo_count, t.lifecycle_stage, t.published_at, t.updated_at, t.text_updated_at
 """
 
 TOUR_CARDS_SQL = f"""
@@ -74,8 +77,8 @@ TOUR_BY_SLUG_SQL = """
     SELECT t.source_system, t.source_id, t.tour_id::text AS tour_id, t.source_version, t.sku, t.slug,
            t.title, t.subtitle, t.summary, t.description, t.highlights, t.country, t.duration_raw,
            t.duration_days, t.activities, t.inclusions, t.exclusions, t.best_time_to_go, t.group_size,
-           t.lifecycle_stage, t.itinerary_text, t.cover_photo_path, t.photo_count, t.published_at,
-           t.updated_at, t.content_hash, t.text_updated_at
+           t.lifecycle_stage, t.itinerary_text, t.cover_url_large, t.cover_url_medium,
+           t.cover_url_small, t.photo_count, t.published_at, t.updated_at, t.content_hash, t.text_updated_at
     FROM catalog.v_tour t
     WHERE t.tour_id = (SELECT k.tour_id FROM catalog.v_tour k WHERE k.slug = $1
                        OR left(replace(k.source_id, '-', ''), 8) = $2 ORDER BY (k.slug = $1) DESC LIMIT 1)
@@ -135,15 +138,16 @@ LINE_SHAPES_LO_SQL = """
 
 TOUR_PHOTOS_SQL = """
     SELECT photo_id::text AS photo_id, path, place_label, destination_id::text AS destination_id,
-           width, height, position
+           width, height, position, url_large, url_medium, url_small
     FROM catalog.v_tour_photo WHERE tour_id = $1::uuid ORDER BY position
 """
 
 COUNTRIES_SQL = f"""
     SELECT t.country, count(*) AS tour_count, min(t.duration_days) AS min_days,
            max(t.duration_days) AS max_days,
-           (array_agg(t.cover_photo_path ORDER BY t.photo_count DESC, t.published_at DESC)
-                FILTER (WHERE t.cover_photo_path IS NOT NULL))[1] AS cover_photo_path,
+           (array_agg(jsonb_build_object('large', t.cover_url_large, 'small', t.cover_url_small)
+                      ORDER BY t.photo_count DESC, t.published_at DESC)
+                FILTER (WHERE t.cover_url_large IS NOT NULL))[1] AS cover_urls,
            max(t.updated_at) AS updated_at
     FROM catalog.v_tour t
     WHERE t.country IS NOT NULL AND t.country <> ''
@@ -207,19 +211,20 @@ async def country_place_rows(pool: Any, tour_ids: list) -> list:
 
 # `country` (AA-1345): the place's own country, so a fallback cover of a place across the border is captioned with it.
 DESTINATION_COVERS_SQL = """
-    SELECT destination_id::text AS destination_id, cover_photo_path, photo_count, precision, shape_lo, country
+    SELECT destination_id::text AS destination_id, cover_photo_path, cover_url_large, cover_url_medium,
+           cover_url_small, photo_count, precision, shape_lo, country
     FROM catalog.v_destination WHERE destination_id = ANY($1::uuid[])
 """
 
 DESTINATION_PHOTOS_SQL = """
     SELECT destination_id::text AS destination_id, photo_id::text AS photo_id, path, place_label,
-           width, height, position
+           width, height, position, url_large, url_small
     FROM catalog.v_destination_photo
     WHERE destination_id = ANY($1::uuid[]) AND position <= 2
     ORDER BY position, destination_id
 """
 
-# Cover fallback (AA-812 D4/D5): many tours have no matched AA photo yet (cover_photo_path NULL,
+# Cover fallback (AA-812 D4/D5): many tours have no matched AA photo yet (cover_url_large NULL,
 # CIS photo matching AA-708). Their card / hero then shows a photo of the tour's main destination,
 # else of a destination in the tour's country. The tour read filters by uuid = ANY (pushed into the
 # security_barrier view). The country read matches lower(country) like CIS does when it joins
@@ -263,8 +268,8 @@ async def fetch_place_read(pool: Any, sql: str, *args: Any) -> list:
 # own (matched by name / tour, not by coordinates), and a merged row names the same place as its keeper. Dropping them
 # would only remove country covers. It must never select lat / lng (tests/test_places_source.py guards it).
 COUNTRY_COVERS_SQL = """
-    SELECT lower(d.country) AS country_key, d.name, d.cover_photo_path, d.destination_id::text AS destination_id,
-           d.country
+    SELECT lower(d.country) AS country_key, d.name, d.cover_url_large, d.cover_url_medium, d.cover_url_small,
+           d.destination_id::text AS destination_id, d.country
     FROM catalog.v_destination d
     WHERE lower(d.country) = ANY($1::text[]) AND d.cover_photo_path IS NOT NULL
     ORDER BY lower(d.country), d.photo_count DESC, d.name
@@ -298,12 +303,9 @@ SERVED_SLUGS_SQL = """
 
 # --- small value helpers ----------------------------------------------------------------------
 
-def photo_url(path: Optional[str], size: str = "large") -> Optional[str]:
-    if not path:
-        return None
-    base = (config.CIS_PUBLIC_API_BASE or "").rstrip("/")
-    sep = "&" if "?" in path else "?"
-    return f"{base}{path}{sep}size={size}"
+def photo_sizes(p: Any) -> dict:
+    """The URL fields of one photo of a tour page, from a v_tour_photo row."""
+    return {"url": p["url_large"] or None, "url_medium": p["url_medium"] or None, "url_small": p["url_small"] or None}
 
 
 def _iso(v: Any) -> Any:
@@ -381,11 +383,12 @@ def _card(r: Any) -> dict:
         "duration_raw": r["duration_raw"],
         "best_time_to_go": r["best_time_to_go"],
         "highlights": _str_list(r["highlights"])[:3],
-        "cover_url": photo_url(r["cover_photo_path"], "large"),
-        "cover_url_small": photo_url(r["cover_photo_path"], "small"),
+        "cover_url": r["cover_url_large"] or None,
+        "cover_url_medium": r["cover_url_medium"] or None,
+        "cover_url_small": r["cover_url_small"] or None,
         # "tour" = the tour's own cover; "destination" / "country" = a fallback place photo
         # (fill_fallback_covers), named by cover_place. None = no photo at all.
-        "cover_source": "tour" if r["cover_photo_path"] else None,
+        "cover_source": "tour" if r["cover_url_large"] else None,
         "cover_place": None,
         "cover_country": None,
         "photo_count": r["photo_count"] or 0,
@@ -554,8 +557,10 @@ async def tour_detail(slug: str, *, pool: Any) -> Optional[dict]:
         "lifecycle_stage": t["lifecycle_stage"],
         # Shown by the page when `days` is empty (a legacy, non-canonical itinerary text).
         "itinerary_text": t["itinerary_text"],
-        "cover_url": photo_url(t["cover_photo_path"], "large"),
-        "cover_source": "tour" if t["cover_photo_path"] else None,
+        "cover_url": t["cover_url_large"] or None,
+        "cover_url_medium": t["cover_url_medium"] or None,
+        "cover_url_small": t["cover_url_small"] or None,
+        "cover_source": "tour" if t["cover_url_large"] else None,
         "cover_place": None,
         "cover_country": None,
         "photo_count": t["photo_count"] or 0,
@@ -584,8 +589,7 @@ async def tour_detail(slug: str, *, pool: Any) -> Optional[dict]:
         "photos": [
             {"photo_id": p["photo_id"], "path": p["path"], "place_label": p["place_label"],
              "destination_id": p["destination_id"], "width": p["width"], "height": p["height"],
-             "position": p["position"], "url": photo_url(p["path"], "large"),
-             "url_small": photo_url(p["path"], "small")}
+             "position": p["position"], **photo_sizes(p)}
             for p in _unique_paths(photos)
         ],
     }
@@ -652,17 +656,20 @@ async def retired_suffixes(*, pool: Any) -> dict:
 async def list_countries(*, pool: Any) -> dict:
     rows = await pool.fetch(COUNTRIES_SQL)
     # A country none of whose tours has a photo shows its best-covered destination instead.
-    bare = sorted({r["country"].lower() for r in rows if not r["cover_photo_path"]})
-    fallback: dict[str, str] = {}
+    own = {r["country"]: _json(r["cover_urls"]) or {} for r in rows}
+    bare = sorted({c.lower() for c, cover in own.items() if not cover.get("large")})
+    fallback: dict[str, dict] = {}
     if bare:
         for r in await pool.fetch(COUNTRY_COVERS_SQL, bare):
-            fallback.setdefault(r["country_key"], r["cover_photo_path"])
+            fallback.setdefault(r["country_key"], {"large": r["cover_url_large"], "small": r["cover_url_small"]})
     out = []
     for r in rows:
-        path = r["cover_photo_path"] or fallback.get(r["country"].lower())
+        cover = own[r["country"]]
+        if not cover.get("large"):
+            cover = fallback.get(r["country"].lower(), {})
         out.append({"country": r["country"], "slug": slugify(r["country"]), "tour_count": r["tour_count"],
                     "min_days": r["min_days"], "max_days": r["max_days"],
-                    "cover_url": photo_url(path, "large"), "cover_url_small": photo_url(path, "small"),
+                    "cover_url": cover.get("large") or None, "cover_url_small": cover.get("small") or None,
                     "updated_at": _iso(r["updated_at"])})
     return {"countries": out}
 
@@ -730,7 +737,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     covers = {r["destination_id"]: r for r in await pool.fetch(DESTINATION_COVERS_SQL, ids)} if ids else {}
     for p in places:
         c = covers.get(p["destination_id"])
-        p["cover_url"] = photo_url(c["cover_photo_path"], "small") if c else None
+        p["cover_url"] = (c["cover_url_small"] or None) if c else None
         # AA-847 slice 6d: a line place (river, road, trail) is drawn from its shape, never a pin
         if c is not None and "shape_lo" in c.keys() and p.get("precision") == "line":
             p["shape_lo"] = _json(c["shape_lo"])
@@ -742,7 +749,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
         for r in _unique_paths(prow):  # AA-995: one picture once, even when several places share it
             photos.append({"photo_id": r["photo_id"], "destination_id": r["destination_id"],
                            "place_label": r["place_label"], "width": r["width"], "height": r["height"],
-                           "url": photo_url(r["path"], "large"), "url_small": photo_url(r["path"], "small")})
+                           "url": r["url_large"] or None, "url_small": r["url_small"] or None})
             if len(photos) == GALLERY_PHOTOS_PER_COUNTRY:
                 break
     acts: dict[str, int] = {}
@@ -752,7 +759,12 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
     name = cards[0]["country"]
     # Hero: a tour's own cover, else the first place photo of the gallery (taken before the
     # listed tours get their destination fallbacks, so a tour photo always wins).
-    hero = next((c["cover_url"] for c in cards if c["cover_url"]), None) or (photos[0]["url"] if photos else None)
+    cover = next((c for c in cards if c["cover_url"]), None)
+    if cover:
+        hero = {k: cover[k] for k in ("cover_url", "cover_url_medium", "cover_url_small")}
+    else:
+        first = photos[0] if photos else {}
+        hero = {"cover_url": first.get("url"), "cover_url_medium": None, "cover_url_small": first.get("url_small")}
     # AA-1342: every tour of the country (the page lists, filters and pages them all; the S300 audit found 12 of 81
     # shown), each with its filter facts. Same reads as before: the cover fallback now runs over the whole list with
     # the place rows already read (one destination-cover read for more ids), and `tours` stays the featured first page.
@@ -766,7 +778,7 @@ async def destination_page(country: str, *, pool: Any) -> Optional[dict]:
         "min_days": min(days) if days else None,
         "max_days": max(days) if days else None,
         "top_activities": [a for a, _ in sorted(acts.items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
-        "cover_url": hero,
+        **hero,
         "tours": top,
         "tour_list": cards,
         "places": places,

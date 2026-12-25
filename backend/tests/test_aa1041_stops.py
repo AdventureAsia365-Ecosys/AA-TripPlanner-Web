@@ -7,7 +7,6 @@ import json
 
 import pytest
 
-from backend import config
 from backend.browse import handler as h
 from backend.browse import stops as stops_mod
 from backend.shared import component_ids, tour_days
@@ -68,17 +67,13 @@ class _Pool:
 def _row(cid, name, photo):
     return {"id": cid, "name": name, "activity": "cultural_heritage", "duration_hint": "half_day",
             "source_tour_id": "src-x", "source_day_index": 2, "destination_id": "dest-1",
-            "destination_name": "Ban Imaginaire", "country": "Laos", "precision": "point", "cover_photo_path": photo,
+            "destination_name": "Ban Imaginaire", "country": "Laos", "precision": "point",
+            **{f"cover_url_{s}": photo and f"{photo}?size={s}" for s in ("large", "small")},
             "lat": 18.5, "lng": 102.5, "located_by": "geoapify", "geo_status": "ok"}
 
 
-@pytest.fixture(autouse=True)
-def _cis_base(monkeypatch):
-    monkeypatch.setattr(config, "CIS_PUBLIC_API_BASE", "https://cis.example/")
-
-
-async def test_stops_read_the_catalog_join_and_build_photo_urls():
-    pool = _Pool([_row(B, "Old town walk", "/content/photos/p1"), _row(A, "Morning market", None)])
+async def test_stops_read_the_catalog_join_and_pass_its_photo_urls():
+    pool = _Pool([_row(B, "Old town walk", "https://cis.example/content/photos/p1"), _row(A, "Morning market", None)])
     resp = await h.route("GET", "/browse/stops", {"ids": f"{B},{A},{A.upper()}"}, pool=pool)
     assert resp["statusCode"] == 200 and "max-age" in resp["headers"]["cache-control"]
     body = json.loads(resp["body"])
@@ -146,7 +141,7 @@ async def _stops(pool, *ids) -> list[dict]:
 
 async def test_a_moved_stop_is_served_under_the_id_asked_for():
     old, new = _u(1), _u(2)
-    pool = _Pool([_row(new, "Morning market", "/content/photos/p1")], redirects={old: new})
+    pool = _Pool([_row(new, "Morning market", "https://cis.example/content/photos/p1")], redirects={old: new})
     (stop,) = await _stops(pool, old)
     assert stop["id"] == old and stop["name"] == "Morning market" and stop["source_day_index"] == 2
     assert stop["photo_url_small"].endswith("/content/photos/p1?size=small")

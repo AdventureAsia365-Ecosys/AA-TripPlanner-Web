@@ -55,7 +55,8 @@ CREATE TABLE catalog.v_destination (source_system text DEFAULT 'cis', source_id 
     located_by text, precision text,
     -- CIS 256 (slice 6d): line shape and bbox; a point's bbox is its own lat/lng
     shape_kind text, shape_status text, shape_source text, length_km float8, min_lat float8, min_lng float8,
-    max_lat float8, max_lng float8, shape_lo jsonb, country_iso2 character(2));  -- CIS 279 (AA-1223 reads it)
+    max_lat float8, max_lng float8, shape_lo jsonb, country_iso2 character(2),  -- CIS 279 (AA-1223 reads it)
+    cover_url_large text, cover_url_medium text, cover_url_small text);         -- CIS 566 (AA-1480)
 CREATE TABLE catalog.v_tour_component (source_system text DEFAULT 'cis', source_id text, tour_id uuid,
     built_from_tour_id uuid, is_stale boolean DEFAULT false, component_id uuid, day_index int,
     destination_id uuid, name text, country text, activity text, intensity_level text, season_months int[],
@@ -793,7 +794,11 @@ CREATE VIEW shared.v_destination_photos AS
 SELECT p.destination_id, p.id AS photo_id, '/content/photos/' || p.id::text AS path, p.place_label,
        p.tour_id, p.width, p.height, p.match_source, p.updated_at,
        row_number() OVER (PARTITION BY p.destination_id
-                          ORDER BY (p.match_source = 'manual') DESC, p.file_name) AS position
+                          ORDER BY (p.match_source = 'manual') DESC, p.file_name) AS position,
+       -- CIS 566 (AA-1480): the finished URLs, setting on cis_api
+       'https://api-cis.lumiguides.it.com/content/photos/' || p.id::text || '?size=large' AS url_large,
+       'https://api-cis.lumiguides.it.com/content/photos/' || p.id::text || '?size=medium' AS url_medium,
+       'https://api-cis.lumiguides.it.com/content/photos/' || p.id::text || '?size=small' AS url_small
   FROM shared.place_photo p
  WHERE p.status = 'matched' AND p.destination_id IS NOT NULL AND p.s3_key_large IS NOT NULL;
 CREATE TABLE gold_aa_internal.published_tours (id uuid PRIMARY KEY, tour_id uuid NOT NULL UNIQUE,
@@ -981,12 +986,21 @@ SELECT 'cis'::text      AS source_system,
        COALESCE(s.min_lng, d.lng) AS min_lng,
        COALESCE(s.max_lat, d.lat) AS max_lat,
        COALESCE(s.max_lng, d.lng) AS max_lng,
-       s.geom_lo        AS shape_lo, NULL::character(2) AS country_iso2   -- CIS 279 (not modelled here)
+       s.geom_lo        AS shape_lo, NULL::character(2) AS country_iso2,  -- CIS 279 (not modelled here)
+       CASE WHEN strpos(d.cover_image_url, '/content/photos/') = 0 THEN d.cover_image_url   -- CIS 566
+            ELSE photos.cover_url_large END AS cover_url_large,
+       CASE WHEN strpos(d.cover_image_url, '/content/photos/') = 0 THEN d.cover_image_url
+            ELSE photos.cover_url_medium END AS cover_url_medium,
+       CASE WHEN strpos(d.cover_image_url, '/content/photos/') = 0 THEN d.cover_image_url
+            ELSE photos.cover_url_small END AS cover_url_small
   FROM shared.destinations d
   LEFT JOIN geo.place_shape s ON s.destination_id = d.id AND d.geo_precision = 'line'
   LEFT JOIN LATERAL (
       SELECT count(*) AS n, max(p.updated_at) AS last_update,
-             (array_agg(p.path) FILTER (WHERE p.position = 1))[1] AS cover_path
+             (array_agg(p.path) FILTER (WHERE p.position = 1))[1] AS cover_path,
+             (array_agg(p.url_large) FILTER (WHERE p.position = 1))[1] AS cover_url_large,
+             (array_agg(p.url_medium) FILTER (WHERE p.position = 1))[1] AS cover_url_medium,
+             (array_agg(p.url_small) FILTER (WHERE p.position = 1))[1] AS cover_url_small
         FROM shared.v_destination_photos p
        WHERE p.destination_id = d.id
   ) photos ON true;
@@ -1185,10 +1199,10 @@ async def test_route_candidates_views_read_once(views_pool):
 
 
 async def test_aa1041_stops_read_over_the_views(pool):
-    """AA-1041: /browse/stops runs its join over the catalog views; a place photo becomes the CIS photo URL, a place
+    """AA-1041: /browse/stops runs its join over the catalog views; a place photo comes with the URL CIS publishes, a place
     without one gives None (the planner shows the activity icon), an unknown id is simply absent."""
-    await pool.execute("UPDATE catalog.v_destination SET cover_photo_path = '/content/photos/abc' "
-                       "WHERE destination_id = $1", D["LPB"])
+    await pool.execute("UPDATE catalog.v_destination SET cover_url_large = 'https://img.example/abc-1600.webp', "
+                       "cover_url_small = 'https://img.example/abc-600.webp' WHERE destination_id = $1", D["LPB"])
     rows = await pool.fetch("SELECT component_id, destination_id FROM catalog.v_tour_component "
                             "WHERE destination_id = ANY($1::uuid[]) ORDER BY component_id", [D["LPB"], D["VTE"]])
     ids = [str(r["component_id"]) for r in rows][:3] + [str(uuid.UUID(int=999))]
@@ -1196,7 +1210,8 @@ async def test_aa1041_stops_read_over_the_views(pool):
     assert status == 200 and len(body["stops"]) == 3
     for s in body["stops"]:
         if s["destination_id"] == str(D["LPB"]):
-            assert s["photo_url"].endswith("/content/photos/abc?size=large") and s["destination_name"] == "Luang Prabang"
+            assert s["photo_url"] == "https://img.example/abc-1600.webp"
+            assert s["photo_url_small"] == "https://img.example/abc-600.webp" and s["destination_name"] == "Luang Prabang"
         else:
             assert s["photo_url"] is None and s["destination_name"] == "Vientiane"
         assert s["source_tour_id"] in ("src-a", "src-b") and isinstance(s["source_day_index"], int)

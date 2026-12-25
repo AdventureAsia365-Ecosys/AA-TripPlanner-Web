@@ -38,12 +38,13 @@ from backend.tests.test_places_source_pg import (  # noqa: E402,F401  (pytest fi
     views_pool,
 )
 
-# The AA-1041 statement (before S307), the parity reference (AA-1347 added the point columns to both).
+# The AA-1041 statement (before S307), the parity reference (AA-1347 added the point columns to both, AA-1480 put the cover URLs
+# in the place of the cover path).
 STOPS_SQL_AA1041 = """
     SELECT c.component_id::text AS id, c.name, c.activity, c.duration_hint,
            c.source_id AS source_tour_id, c.day_index AS source_day_index,
            c.destination_id::text AS destination_id, d.name AS destination_name, d.country,
-           d.precision, d.cover_photo_path, d.lat, d.lng, d.located_by, d.geo_status
+           d.precision, d.cover_url_large, d.cover_url_small, d.lat, d.lng, d.located_by, d.geo_status
     FROM catalog.v_tour_component c
     JOIN catalog.v_destination d ON d.destination_id = c.destination_id
     WHERE c.component_id = ANY($1::uuid[])
@@ -147,10 +148,7 @@ async def test_s307_stops_build_only_the_found_destinations(views_pool):
     assert len(g["components"]) > len(ids)
 
 
-async def test_s307_stops_endpoint_answers_as_before(views_pool, monkeypatch):
-    from backend import config
-
-    monkeypatch.setattr(config, "CIS_PUBLIC_API_BASE", "https://cis.example/")
+async def test_s307_stops_endpoint_answers_as_before(views_pool):
     await _load(views_pool, 309)
     ids = [str(r["component_id"]) for r in await views_pool.fetch(
         "SELECT component_id FROM catalog.v_tour_component ORDER BY component_id LIMIT 20")]

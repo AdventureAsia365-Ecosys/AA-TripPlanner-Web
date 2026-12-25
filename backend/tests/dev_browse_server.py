@@ -2,11 +2,11 @@
 
 Lets the frontend render /, /plan, /tours/[slug], /destinations/[country] for screenshots and UI
 work without Dev RDS access. Lives under backend/tests/ so it is never packaged into a Lambda
-(package_lambdas.sh drops tests/). Photo paths are served as generated SVG placeholders, so set
-CIS_PUBLIC_API_BASE to this server.
+(package_lambdas.sh drops tests/). The fixtures' photo URLs name this server, which answers them with
+generated SVG placeholders.
 
 Usage (from the repo root):
-    CIS_PUBLIC_API_BASE=http://localhost:8011 python3 -m backend.tests.dev_browse_server
+    python3 -m backend.tests.dev_browse_server
     # frontend/.env.local: BROWSE_API_URL=http://localhost:8011
 """
 from __future__ import annotations
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
         try:
-            resp = asyncio.run(browse_handler.route("GET", parsed.path, query, pool=FakeCatalogPool()))
+            resp = asyncio.run(browse_handler.route("GET", parsed.path, query, pool=FakeCatalogPool(photo_host=f"http://localhost:{PORT}")))
         except Exception as e:  # surface errors for local debugging
             resp = {"statusCode": 500, "headers": {"content-type": "application/json"},
                     "body": json.dumps({"error": f"{type(e).__name__}: {e}"})}

@@ -3,6 +3,8 @@
 Order: the cover of the tour's main destination (catalog.v_tour_place -> v_destination), else a covered destination of
 the tour's country, picked per tour by ``country_pick``. Every SQL and helper read here lives in ``catalog`` (imported
 at call time: ``catalog`` re-exports these functions, so a top-level import would be circular).
+AA-1480: a place takes part when it has an AA photo (``cover_photo_path``); what is shown is its finished cover URL
+(``cover_url_*``), which is the hand-made cover when a person typed one.
 """
 from __future__ import annotations
 
@@ -42,11 +44,11 @@ def country_pick(tour_id: str, pool: list[Any]) -> Optional[Any]:
     return max(pool, key=weight) if pool else None
 
 
-def _put(it: dict, path: str, source: str, place: Optional[str], country: Optional[str]) -> None:
-    from backend.browse.catalog import photo_url
-    it["cover_url"] = photo_url(path, "large")
-    if "cover_url_small" in it:
-        it["cover_url_small"] = photo_url(path, "small")
+def _put(it: dict, r: Any, source: str, place: Optional[str], country: Optional[str]) -> None:
+    it["cover_url"] = r["cover_url_large"]
+    for size in ("medium", "small"):
+        if f"cover_url_{size}" in it:
+            it[f"cover_url_{size}"] = r[f"cover_url_{size}"] or None
     it["cover_source"] = source
     it["cover_place"] = place
     it["cover_country"] = country
@@ -66,12 +68,12 @@ async def _destination_covers(missing: list[dict], pool: Any, place_rows: Option
     if not ids:
         return
     covers = {r["destination_id"]: r for r in await pool.fetch(cat.DESTINATION_COVERS_SQL, ids)
-              if r["cover_photo_path"]}
+              if r["cover_photo_path"] and r["cover_url_large"]}
     for it in missing:
         hit = next(((did, name) for did, name in ranked.get(it["tour_id"], []) if did in covers), None)
         if hit:
             r = covers[hit[0]]
-            _put(it, r["cover_photo_path"], "destination", hit[1], r.get("country"))
+            _put(it, r, "destination", hit[1], r.get("country"))
 
 
 async def _country_covers(missing: list[dict], pool: Any) -> None:
@@ -83,11 +85,12 @@ async def _country_covers(missing: list[dict], pool: Any) -> None:
         return
     by_country: dict[str, list[Any]] = {}
     for r in await pool.fetch(cat.COUNTRY_COVERS_SQL, countries):
-        by_country.setdefault(r["country_key"], []).append(r)
+        if r["cover_url_large"]:
+            by_country.setdefault(r["country_key"], []).append(r)
     for it in left:
         r = country_pick(str(it["tour_id"]), by_country.get(it["country"].lower(), []))
         if r:
-            _put(it, r["cover_photo_path"], "country", r["name"], r.get("country"))
+            _put(it, r, "country", r["name"], r.get("country"))
 
 
 async def fill_fallback_covers(items: list[dict], *, pool: Any,
@@ -96,7 +99,7 @@ async def fill_fallback_covers(items: list[dict], *, pool: Any,
 
     Order: the cover of the tour's main destination, else a covered destination of the tour's country picked per tour
     by ``country_pick`` (AA-1345: was always the best-covered one, so most cards of a country showed one photo). Sets
-    cover_url (+ cover_url_small when the item has it), cover_source ("destination" | "country"), cover_place (the
+    cover_url (+ cover_url_medium / cover_url_small when the item has them), cover_source ("destination" | "country"), cover_place (the
     destination's name) and cover_country (AA-1345: the destination's own country, so a place across the border is
     captioned with its country, never with the tour's), so the page labels it a destination photo and never presents
     it as a photo of the tour. Items that already have a cover are not touched; when no place photo exists the item

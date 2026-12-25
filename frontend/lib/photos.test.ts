@@ -22,6 +22,17 @@ test("photoKey ignores the size query, so small and large of one photo are the s
   assert.equal(photoKey(""), null);
 });
 
+test("photoKey: the files of one CDN photo are one cover, a hand-made cover is its whole URL (AA-1480)", () => {
+  const CDN = "https://img.lumiguides.it.com/arcadia";
+  assert.equal(photoKey(`${CDN}/fern-600.webp?v=ab12`), photoKey(`${CDN}/fern-1600.webp?v=ab12`));
+  assert.notEqual(photoKey(`${CDN}/fern-600.webp`), photoKey(`${CDN}/moss-600.webp`));
+  assert.notEqual(photoKey("https://photos.example/show?id=1"), photoKey("https://photos.example/show?id=2"));
+  assert.deepEqual(
+    firstUseOfCover([`${CDN}/fern-600.webp`, `${CDN}/moss-600.webp`, `${CDN}/fern-1600.webp`, null], (u) => u),
+    [true, true, false, false],
+  );
+});
+
 test("a repeated cover is shown only the first time; missing covers are never shown", () => {
   const tours = [`${P}/bhutan?size=small`, `${P}/lanka?size=small`, `${P}/bhutan?size=small`, null, `${P}/lanka?size=large`];
   assert.deepEqual(firstUseOfCover(tours, (t) => t), [true, true, false, false, false]);

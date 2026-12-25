@@ -101,6 +101,13 @@ INSERT INTO catalog.zz_tenant_tour_rows VALUES
      'Laos', '3 days', 3, NULL, '/photos/d1.jpg', 1, gen_random_uuid(), 'ai_generated', now(), false, 'h3');
 CREATE VIEW catalog.v_tenant_tour_v1 WITH (security_barrier = true) AS SELECT * FROM catalog.zz_tenant_tour_rows;
 GRANT SELECT ON catalog.v_tenant_tour_v1 TO tripplanner;
+-- AA-1480: the finished cover URLs come from the AA photo view (CIS 566), here a plain table with the columns read
+CREATE TABLE catalog.v_tour_photo (tour_id uuid, position bigint, url_large text, url_medium text, url_small text);
+INSERT INTO catalog.v_tour_photo
+SELECT t.tour_id, n, 'https://img.example/' || t.source_id || '-' || n || '-1600.webp', NULL,
+       'https://img.example/' || t.source_id || '-' || n || '-600.webp'
+  FROM catalog.zz_tenant_tour_rows t, generate_series(1, 2) n;
+GRANT SELECT ON catalog.v_tour_photo TO tripplanner;
 """
 EDGE = "-".join(["aa1038", "pg", "edge"])
 
