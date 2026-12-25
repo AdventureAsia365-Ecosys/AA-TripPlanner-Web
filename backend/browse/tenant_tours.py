@@ -23,7 +23,8 @@ AA's catalogue price, not the agency's. No score, no personal data (the view car
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 from backend import config
 from backend.browse import catalog
@@ -76,6 +77,20 @@ SCOPE_SQL = f"""
     FROM {VIEW} t
     WHERE t.tenant_id = $1::uuid
 """
+
+
+# AA-1343: the countries of the tours an agency sells, lower-cased: the only countries its planner's map shows.
+SOLD_COUNTRIES_SQL = f"""
+    SELECT DISTINCT lower(t.country) AS country
+    FROM {VIEW} t
+    WHERE t.tenant_id = $1::uuid AND t.country IS NOT NULL AND t.country <> ''
+"""
+# A map view asks for several tiles at once, each needing the same list: kept per container, as long as the BFF keeps
+# the tenant itself (frontend/lib/tenantSite.ts TENANT_TTL_MS). Read caches, not a product policy.
+SOLD_TTL_S = 60.0  # technical-constant: the BFF's tenant cache window
+SOLD_MAX = 200  # technical-constant: memory bound of the container cache
+_sold: dict[str, tuple[float, Optional[tuple[str, ...]]]] = {}
+_clock: Callable[[], float] = time.monotonic
 
 
 class TenantToursUnavailable(Exception):
@@ -166,6 +181,39 @@ async def served_scope(site: dict, *, pool: Any) -> Optional[dict[str, dict]]:
             for r in rows}
 
 
+async def sold_countries(site: dict, *, pool: Any) -> Optional[tuple[str, ...]]:
+    """AA-1343: the lower-cased countries of the tours a served tenant sells; None for the AA-hosted tenant (not
+    narrowed), () for an agency that sells none (or the view absent). A read error raises TenantToursUnavailable."""
+    if serves_aa_catalogue(site):
+        return None
+    rows = await _fetch(pool, SOLD_COUNTRIES_SQL, site["tenant_id"]) or []
+    return tuple(sorted(r["country"] for r in rows))
+
+
+async def sold_countries_of(slug: str, *, pool: Any,
+                            lookup: Callable[..., Any]) -> tuple[bool, Optional[tuple[str, ...]]]:
+    """(served, sold_countries) of a tenant slug, kept SOLD_TTL_S per container. ``lookup`` is tenant_site.lookup; an
+    unknown or unserved slug is (False, None) and is not kept, nor is a read that failed (it raises)."""
+    now = _clock()
+    hit = _sold.get(slug)
+    if hit is not None and now < hit[0]:
+        return True, hit[1]
+    site = await lookup(slug, pool=pool)
+    if site is None:
+        _sold.pop(slug, None)
+        return False, None
+    countries = await sold_countries(site, pool=pool)
+    if len(_sold) >= SOLD_MAX:
+        _sold.clear()
+    _sold[slug] = (now + SOLD_TTL_S, countries)
+    return True, countries
+
+
+def reset_sold() -> None:
+    """Forget the kept countries (tests)."""
+    _sold.clear()
+
+
 async def list_tours(site: dict, q: dict, *, pool: Any) -> dict:
     """The planner's tour list of a served tenant: the AA catalogue for the AA-hosted tenant (`source: "aa"`), the
     tenant's own tours otherwise (`source: "tenant"`, empty when it adopted none). Same page shape as
@@ -174,6 +222,7 @@ async def list_tours(site: dict, q: dict, *, pool: Any) -> dict:
         return {**await catalog.list_tours(q, pool=pool), "source": "aa"}
     rows = await _fetch(pool, CARDS_SQL, site["tenant_id"], q["country"], q["min_days"], q["max_days"]) or []
     cards = [_card(r) for r in rows]
+    countries = sorted({c["country"] for c in cards if c["country"]})
     if q["month"]:
         cards = [c for c in cards
                  if (m := catalog.months_from_text(c["best_time_to_go"])) is None or q["month"] in m]
@@ -187,6 +236,9 @@ async def list_tours(site: dict, q: dict, *, pool: Any) -> dict:
         "limit": q["limit"],
         "offset": q["offset"],
         "tours": page,
+        # AA-1343: the countries of the listed tours (the country and length filters applied, not the month), so the
+        # planner can say that a link names a country the agency does not sell.
+        "countries": countries,
         "source": "tenant",
     }
 

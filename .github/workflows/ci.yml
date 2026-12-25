@@ -287,7 +287,8 @@ jobs:
             tests/test_account_pg.py tests/test_jobs_pg.py tests/test_tenant_rls_pg.py tests/test_aa1038_tenant_site_pg.py \
             tests/test_aa1038_leads_pg.py tests/test_aa1093_tenant_erase_pg.py tests/test_aa1116_tenant_sessions_pg.py \
             tests/test_aa1126_notice_events_pg.py tests/test_aa1139_planner_admin_pg.py tests/test_s299_browse_reads_pg.py \
-            tests/test_s307_browse_reads_pg.py tests/test_aa1443_traveller_erase_pg.py \
+            tests/test_s307_browse_reads_pg.py tests/test_aa1130_route_finder_pg.py \
+            tests/test_aa1343_agency_scope_pg.py tests/test_aa1443_traveller_erase_pg.py \
             -v --tb=short -rs -p no:cacheprovider \
             --pg-dsn postgresql://postgres@127.0.0.1:5433/postgres \
             | tee /tmp/backend-pg.txt

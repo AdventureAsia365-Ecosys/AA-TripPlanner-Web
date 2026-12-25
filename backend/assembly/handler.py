@@ -399,7 +399,7 @@ async def route(
         if denied := await _read_guard(conn, trip_id, guest_token, "suggestions", caller):
             return denied
         filters = {k: body.get(k) for k in ("activity", "intensity_level") if body.get(k)}
-        result = await suggest_mod.suggest(conn, trip_id, filters=filters)
+        result = await suggest_mod.suggest(conn, trip_id, filters=filters, sold=await suggest_mod.sold_countries(conn))
         return _resp(200, {"trip_id": trip_id, **result})
 
     m = _APPLY_ROUTE_RE.match(path)

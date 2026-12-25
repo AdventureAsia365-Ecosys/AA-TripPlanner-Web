@@ -392,3 +392,22 @@ async def test_the_route_finder_scope_is_each_agencys_own_tours_as_the_runtime_r
     assert await tenant_tours.served_scope(await tenant_site.lookup("audit-larchwick-tours", pool=pool),
                                            pool=pool) == {}
     assert await tenant_tours.served_scope(await tenant_site.lookup("aa-tripplanner", pool=pool), pool=pool) is None
+
+
+async def test_the_map_countries_of_each_agency_are_those_of_its_own_tours_as_the_runtime_role(db, tp_conn):
+    """AA-1343: tenant_tours.SOLD_COUNTRIES_SQL reads the agency's rows only; an agency with none has no country; the
+    AA-hosted tenant is not narrowed; an unknown slug is not served."""
+    pool = _OneConnPool(tp_conn)
+    tenant_tours.reset_sold()
+    try:
+        async def sold(slug):
+            return await tenant_tours.sold_countries_of(slug, pool=pool, lookup=tenant_site.lookup)
+        rows = await tp_conn.fetch(f"SELECT tenant_id::text AS t, lower(country) AS c FROM {tenant_tours.VIEW}")
+        for slug in ("quillmere-voyages", "ottervale-journeys"):
+            tid = (await tenant_site.lookup(slug, pool=pool))["tenant_id"]
+            assert await sold(slug) == (True, tuple(sorted({r["c"] for r in rows if r["t"] == tid}))) != (True, ())
+        assert await sold("audit-larchwick-tours") == (True, ())
+        assert await sold("aa-tripplanner") == (True, None)
+        assert await sold("no-such-agency") == (False, None)
+    finally:
+        tenant_tours.reset_sold()

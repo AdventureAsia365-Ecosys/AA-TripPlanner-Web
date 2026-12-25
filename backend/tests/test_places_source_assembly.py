@@ -221,7 +221,7 @@ def test_route_candidates_find_the_next_stop_by_an_equality_join():
     assert "nxt AS MATERIALIZED" in q and "JOIN stops s2 ON s2.source_id = h.source_id" in q
     assert "min(s2.day_index) AS to_day" in q and "GROUP BY h.source_id, h.day_index, h.destination_id" in q
     assert "ORDER BY best_distance ASC, d.destination_id LIMIT $6" in q
-    assert sorted(set(re.findall(r"\$\d", q))) == [f"${i}" for i in range(1, 9)]
+    assert sorted(set(re.findall(r"\$\d", q))) == [f"${i}" for i in range(1, 10)]
 
 
 def test_route_candidates_read_each_catalog_view_once():

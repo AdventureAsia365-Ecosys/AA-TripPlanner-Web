@@ -90,6 +90,9 @@ def _vector_literal(vec: list[float]) -> str:
 # inside the index-ordered scan of catalog.v_component_embedding (vector_topk.CIS).
 COUNTRY_CLAUSE = ("AND c.destination_id = ANY(ARRAY(SELECT dc.destination_id FROM catalog.v_destination dc "
                   "WHERE dc.country = ${i}))")
+# AA-1343: the countries of an agency's tours, the same way (BrowseFilters.scope, lower-cased names).
+SCOPE_CLAUSE = ("AND c.destination_id = ANY(ARRAY(SELECT dc.destination_id FROM catalog.v_destination dc "
+                "WHERE lower(dc.country) = ANY(${i}::text[])))")
 # AA-847 slice 6d (CIS 256): a line carries its kind / status / length / bbox (the result map fits the bboxes)
 DEST_COLS = ("id", "name", "lat", "lng", "located_by", "precision") + LINE_COLS
 
@@ -98,7 +101,7 @@ def search_where(filters: BrowseFilters) -> tuple[str, str, list[Any]]:
     """(scan_where, keep_where, filter_params) for vector_topk.CIS; the query embedding is $1. The views show only
     components of live tours on usable places (CIS 253 filters v_component_embedding with the v_tour_component
     rule: not suspect, not a merged duplicate), so nothing is checked after the scan."""
-    frag, filter_params = filters.where_sql(start_index=2, country_clause=COUNTRY_CLAUSE)
+    frag, filter_params = filters.where_sql(start_index=2, country_clause=COUNTRY_CLAUSE, scope_clause=SCOPE_CLAUSE)
     return f"c.embedding IS NOT NULL {frag}", "", filter_params
 
 
@@ -195,6 +198,9 @@ async def search(
     # Cohere quota or write a failed llm_call_log row (AA-856).
     if not has_search_word(q):
         return {"destinations": []}
+    # AA-1343: an agency that sells no tour has no place to find (no model call, no catalogue read).
+    if filters.scope is not None and not filters.scope:
+        return {"destinations": [], "match": "none"}
 
     if embedder is not None:
         vec = embedder(q)

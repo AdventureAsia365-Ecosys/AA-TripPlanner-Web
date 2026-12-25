@@ -82,7 +82,7 @@ test("the planner's hand-off switch follows the planner-settings answer, the bui
   // Both planner pages pass the setting on the intent, and every end-action reader takes it from there.
   for (const page of ["app/plan/page.tsx", "app/[tenant]/plan/page.tsx"]) {
     assert.match(src(page), /getPlannerSettings\(\)/, page);
-    assert.match(src(page), /intent=\{\{ \.\.\.parseIntent\(sp, dayRange\), advisorDemo \}\}/, page);
+    assert.match(src(page), /intent=\{\{ \.\.\.parseIntent\(sp, dayRange\),( country: intent\.country,)? advisorDemo \}\}/, page);
   }
   assert.match(src("lib/catalog.ts"), /advisorDemo: advisorDemoFrom\(body\)/);
   assert.match(src("components/PlanPrefill.tsx"), /plannerEndAction\(isAgencyPlanner\(plannerTenant\(\)\), advisorDemoOf\(intent\)\)/);

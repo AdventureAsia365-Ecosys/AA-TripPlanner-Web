@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addonsOfDay, addonsUpstream, agencyPriceOf, agencyPriceUpstream, durationText, priceText, tripAddonsOf,
+  addonsOfDay, addonsUpstream, agencyPriceOf, agencyPriceUpstream, agencyPricesOf, agencyPricesUpstream, durationText, priceText, tripAddonsOf,
   type TripAddons,
 } from "./dayAddons.ts";
 import { ADDONS } from "./dayAddons.messages.ts";
@@ -119,4 +119,13 @@ test("a well-formed answer keeps its add-ons; malformed days and items are dropp
     operating_weekdays: [], start_times: [], destination_id: "", at: "visited", selected: false, price: null,
   });
   assert.equal(addonsOfDay(parsed, 4)[0].price, null);
+});
+
+test("AA-1343: a page of tour cards asks for its prices in one call and drops a bad entry", () => {
+  assert.equal(agencyPricesUpstream("SYN-1,SYN-2"), "/trip/agency-price?source_ids=SYN-1%2CSYN-2");
+  for (const bad of [null, "", "a,,b", "a,b\n"]) assert.equal(agencyPricesUpstream(bad), null);
+  const good = { from_per_person: "1235", currency: "USD" };
+  const prices = agencyPricesOf({ prices: { "SYN-1": good, "SYN-2": { from_per_person: "free", currency: "USD" }, "SYN-3": null } });
+  assert.deepEqual([...prices], [["SYN-1", good]]);
+  for (const bad of [null, {}, { prices: [] }, { price: good }]) assert.equal(agencyPricesOf(bad).size, 0);
 });

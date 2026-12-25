@@ -30,6 +30,7 @@ from backend.browse import routes as routes_mod  # noqa: E402
 from backend.browse import search as search_mod  # noqa: E402
 from backend.browse.filters import BrowseFilters  # noqa: E402
 from backend.shared import vector_topk as vt  # noqa: E402
+from backend.tests.test_aa1343_agency_scope import with_scope  # noqa: E402
 
 VECTOR_STANDIN = """
 CREATE DOMAIN public.vector AS text;
@@ -707,13 +708,13 @@ async def route_candidates_equivalence(conn, args: tuple, limit: int = 24, old: 
     taste, lat, lng, km, exclude, act, inten = args
     full = (taste, lat, lng, km, exclude, 1_000_000, act, inten)
     old, new = old or ROUTE_CANDIDATES_SQL_CIS_V1, new or suggest_sql.ROUTE_CANDIDATES_SQL
-    q = "SELECT count(*) FROM (({}) EXCEPT ALL ({})) x"
-    out = {"old_rows": await conn.fetchval(f"SELECT count(*) FROM ({old}) x", *full),
-           "new_rows": await conn.fetchval(f"SELECT count(*) FROM ({new}) x", *full),
-           "old_minus_new": await conn.fetchval(q.format(old, new), *full),
-           "new_minus_old": await conn.fetchval(q.format(new, old), *full)}
+    q, both = "SELECT count(*) FROM (({}) EXCEPT ALL ({})) x", with_scope(old + new, full)
+    out = {"old_rows": await conn.fetchval(f"SELECT count(*) FROM ({old}) x", *with_scope(old, full)),
+           "new_rows": await conn.fetchval(f"SELECT count(*) FROM ({new}) x", *with_scope(new, full)),
+           "old_minus_new": await conn.fetchval(q.format(old, new), *both),
+           "new_minus_old": await conn.fetchval(q.format(new, old), *both)}
     top = (taste, lat, lng, km, exclude, limit, act, inten)
-    o, n = await conn.fetch(old, *top), await conn.fetch(new, *top)
+    o, n = await conn.fetch(old, *with_scope(old, top)), await conn.fetch(new, *with_scope(new, top))
     out["top_old"], out["top_new"] = [r["best_distance"] for r in o], [r["best_distance"] for r in n]
     cut = out["top_new"][-1] if n else None
     out["ahead_equal"] = ({tuple(r) for r in o if r["best_distance"] < cut} ==
@@ -759,7 +760,7 @@ async def test_route_candidates_plan_never_rescans_a_cte_per_row(pool):
     args = (taste, lat, lng, km, exclude, 24, act, inten)
 
     async def loops(sql):
-        plan = json.loads(await pool.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, *args))[0]["Plan"]
+        plan = json.loads(await pool.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, *with_scope(sql, args)))[0]["Plan"]
         nodes, todo = [], [plan]
         while todo:
             n = todo.pop()
@@ -1143,7 +1144,8 @@ def _plan_nodes(node: dict, in_cte: bool = False):
 
 
 async def _explain(conn, sql: str, args: tuple) -> list[tuple[dict, bool]]:
-    return list(_plan_nodes(json.loads(await conn.fetchval("EXPLAIN (ANALYZE, FORMAT JSON) " + sql, *args))[0]["Plan"]))
+    sql, args = "EXPLAIN (ANALYZE, FORMAT JSON) " + sql, with_scope(sql, args)
+    return list(_plan_nodes(json.loads(await conn.fetchval(sql, *args))[0]["Plan"]))
 
 
 async def _views_graph(conn, seed: int, tours: int = 30, places: int = 60) -> dict:

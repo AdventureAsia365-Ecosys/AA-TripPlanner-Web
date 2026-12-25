@@ -15,11 +15,11 @@ import type { TourCard, TourSort } from "@/lib/catalogTypes";
 import type { RouteProposal } from "@/lib/types";
 import { coverAlt, daysText, MONTH_NAMES } from "@/lib/text";
 import { plannerTenant } from "@/lib/plannerTenant";
-import { tourHref, type TourListSource } from "@/lib/tenantTours";
+import { TOUR_PAGE_SIZE, tourHref, type TourListSource } from "@/lib/tenantTours";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
 import { TOURS, formatDaysIn } from "@/lib/planner.messages";
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = TOUR_PAGE_SIZE;
 
 type Load =
   | { state: "loading" }

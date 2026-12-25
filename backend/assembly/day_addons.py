@@ -10,7 +10,8 @@ last stop), **then the places visited** that day (its stops), each add-on once p
   POST   /trip/{id}/addons                        {session_id, day, component_id}: pick one (trip event add_addon)
   DELETE /trip/{id}/addons/{day}/{component_id}   ?session_id=: unpick it (trip event remove_addon)
   GET    /trip/agency-price                       ?source_id=: the agency's own "from" price of one tour (its tour
-                                                  page; no trip, no-store, so the switch and a new list show at once)
+                                                  page; no trip, no-store, so the switch and a new list show at once);
+                                                  ?source_ids=a,b: those of a page of tour cards (AA-1343)
 
 A pick is a trip event (tp-037), so it survives a reload and goes with the lead (lead.submitted.v1 1.2
 ``day_plan[].addons``: the sv: id and AA's name, never a price: :func:`attach`). A pick is accepted only for an add-on
@@ -34,6 +35,7 @@ from backend.shared import agency_prices, observability, synthetic, tenant
 ADDONS_RE = re.compile(r"^/trip/([^/]+)/addons$")
 ADDON_ITEM_RE = re.compile(r"^/trip/([^/]+)/addons/([0-9]{1,2})/(sv:[0-9a-f-]{36})$")
 AGENCY_PRICE_PATH = "/trip/agency-price"
+MAX_PRICE_IDS = 60  # technical-constant: the catalogue list's page bound (browse/catalog.py), one page of cards
 _SV = re.compile(r"^sv:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_PER_DAY = 12  # technical-constant: the lead's DayPlan.addons maxItems (lead.submitted.v1 1.2)
 MAX_DAY = 90  # technical-constant: the lead's DayPlan.day maximum
@@ -215,6 +217,16 @@ async def tour_price(conn: Any, source_id: Any) -> Optional[dict]:
     return {"price": prices.tour(source_id) if prices else None}
 
 
+async def tour_prices(conn: Any, source_ids: Any) -> Optional[dict]:
+    """GET /trip/agency-price?source_ids=a,b (AA-1343, the tour cards of an agency's start page): ``{"prices":
+    {source_id: price}}`` of the tours that have one; None = malformed or more than MAX_PRICE_IDS ids (400)."""
+    ids = list(dict.fromkeys(source_ids.split(","))) if isinstance(source_ids, str) else []
+    if not ids or len(ids) > MAX_PRICE_IDS or not all(agency_prices.SOURCE_RE.match(i) for i in ids):
+        return None
+    prices = await agency_prices.read(conn, tenant.current_id())
+    return {"prices": {i: p for i in ids if (p := prices.tour(i))} if prices else {}}
+
+
 async def serve(fallback: Callable[..., Awaitable[dict]], guard: Callable[..., Awaitable[Optional[dict]]],
                 read_guard: Callable[..., Awaitable[Optional[dict]]], resp: Callable[[int, dict], dict],
                 method: str, path: str, body: dict, *, conn: Any, guest_token: Optional[str] = None,
@@ -222,7 +234,8 @@ async def serve(fallback: Callable[..., Awaitable[dict]], guard: Callable[..., A
     """The three add-on routes and the tour page's agency price; any other path goes on to ``fallback`` (the
     handler's route())."""
     if path == AGENCY_PRICE_PATH and method == "GET":
-        answer = await tour_price(conn, body.get("source_id"))
+        many = body.get("source_ids")
+        answer = await (tour_prices(conn, many) if many else tour_price(conn, body.get("source_id")))
         return resp(200, answer) if answer is not None else resp(400, {"error": "source_id required"})
     m, item = ADDONS_RE.match(path), ADDON_ITEM_RE.match(path)
     if m and method == "GET":

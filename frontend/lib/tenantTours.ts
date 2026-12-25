@@ -15,6 +15,9 @@ export type TourListSource = "aa" | "tenant";
 // The tour slug as the browse Lambda accepts it (backend/browse/handler.py _TENANT_TOUR_RE).
 export const TOUR_SLUG_RE = /^[a-z0-9-]{1,120}$/;
 
+/** The tours one page of the planner's list and of the agency start page shows. Layout only (a page size). */
+export const TOUR_PAGE_SIZE = 24;
+
 /** The query keys the planner list passes through (backend/browse/catalog.py parse_list_query). */
 export const LIST_KEYS = ["country", "min_days", "max_days", "month", "sort", "limit", "offset"] as const;
 

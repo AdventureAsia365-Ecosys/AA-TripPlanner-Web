@@ -149,3 +149,22 @@ export function agencyPriceOf(body: unknown): DayAddonPrice | null {
   if (!AMOUNT_RE.test(price.from_per_person) || !/^[A-Z]{3}$/.test(price.currency)) return null;
   return { from_per_person: price.from_per_person, currency: price.currency };
 }
+
+/** AA-1343: the Lambda path of the prices of a page of tour cards (comma-separated tour keys), or null when one is
+ * malformed; the Lambda bounds how many. */
+export function agencyPricesUpstream(sourceIds: string | null): string | null {
+  if (!sourceIds || !sourceIds.split(",").every((id) => SOURCE_RE.test(id))) return null;
+  return `/trip/agency-price?${new URLSearchParams({ source_ids: sourceIds })}`;
+}
+
+/** The prices by tour key of an answer ({prices: {key: {from_per_person, currency}}}); a bad entry is no price. */
+export function agencyPricesOf(body: unknown): Map<string, DayAddonPrice> {
+  const out = new Map<string, DayAddonPrice>();
+  const prices = isRecord(body) ? body.prices : null;
+  if (!isRecord(prices)) return out;
+  for (const [id, price] of Object.entries(prices)) {
+    const p = agencyPriceOf({ price });
+    if (p) out.set(id, p);
+  }
+  return out;
+}

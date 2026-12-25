@@ -34,7 +34,7 @@ test("each protected path has its route, the planner calls it, and proxy.ts mint
   assert.ok(existsSync(new URL(`../app${SEND_PATH}/route.ts`, import.meta.url)));
   assert.ok(existsSync(new URL(`../app${CHAT_PATH}/route.ts`, import.meta.url)));
   const api = src("lib/api.ts");
-  assert.match(api, /\$\{SEARCH_PATH\}\?q=/);
+  assert.match(api, /\$\{SEARCH_PATH\}\?\$\{mapParams\(\{ q, lang \}/);
   assert.match(api, /\}, NARRATE_PATH\);/);
   assert.match(api, /\}, SEND_PATH\);/);
   assert.match(api, /\}, CHAT_PATH\);/);

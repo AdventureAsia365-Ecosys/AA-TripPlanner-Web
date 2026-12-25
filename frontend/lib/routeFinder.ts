@@ -12,8 +12,11 @@
 import { isTenantSlug } from "./tenantSlug.ts";
 import type { CountryOption, RouteProposal } from "./types.ts";
 
-/** The browse resources the route finder reads, which carry the planner's tenant. */
-export const SCOPED_RESOURCES: ReadonlySet<string> = new Set(["countries", "routes", "tour-route"]);
+/** The browse resources that carry the planner's tenant: the route finder's, and (AA-1343) the map's, which the Lambda
+ * keeps to the countries of the tours the agency sells. */
+export const SCOPED_RESOURCES: ReadonlySet<string> = new Set([
+  "countries", "routes", "tour-route", "tiles", "by-country", "search",
+]);
 
 /** Client: the query of a route finder read with the page's tenant added (no tenant = AA's planner, unchanged). */
 export function withTenant(params: URLSearchParams, tenant: string | null | undefined): URLSearchParams {

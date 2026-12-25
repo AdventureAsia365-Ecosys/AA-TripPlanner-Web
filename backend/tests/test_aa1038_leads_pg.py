@@ -223,6 +223,27 @@ async def test_crm_lead_of_one_agency_only(db, tp_conn):
     assert lead_id not in [p["lead_id"] for p in page["leads"]]
 
 
+async def test_a_new_free_day_makes_the_next_request_a_new_lead(db, tp_conn):
+    """AA-1343: the request form of an agency with no tour replaces its free day, so a second request is stored."""
+    a = _header(AGENCY_A, "quillmere-voyages")
+    session, trip, token = await _trip(tp_conn, a)
+    await _crm(tp_conn, "GET", f"/trip/m2m/v1/tenants/{AGENCY_A}/leads")  # the CRM's pull: beacon
+    send = ("POST", f"/trip/{trip}/send-to-advisor", {"session_id": session, "lead": FORM}, token, a)
+    status, first = await _request(tp_conn, *send)
+    assert (status, first["already_sent"]) == (200, False), first
+    status, body = await _request(tp_conn, "GET", f"/trip/{trip}", {}, token, a)
+    assert status == 200, body
+    day_id = body["custom_days"][0]["day_id"]
+    status, body = await _request(tp_conn, "DELETE", f"/trip/{trip}/days/{day_id}", {"session_id": session}, token, a)
+    assert (status, body["custom_days"]) == (200, []), body
+    status, body = await _request(tp_conn, "POST", f"/trip/{trip}/days",
+                                  {"session_id": session, "kind": "free_day"}, token, a)
+    assert (status, len(body["custom_days"])) == (200, 1), body
+    status, second = await _request(tp_conn, *send)
+    assert (status, second["already_sent"]) == (200, False), second
+    assert second["lead"]["lead_id"] != first["lead"]["lead_id"]
+
+
 async def test_webhook_lead_is_delivered_and_redacted_at_once(db, tp_conn, monkeypatch):
     sent = []
 
