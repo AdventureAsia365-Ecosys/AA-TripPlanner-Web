@@ -25,6 +25,7 @@ import {
   uniquePhotoUrls,
 } from "./photoResolve.ts";
 import { CATALOG_REVALIDATE_S } from "./catalog.ts";
+import { contentSecurityPolicy } from "../next.config.mjs";
 
 const P = "https://api.example/content/photos/abc";
 const CDN = "https://img.example/vn/file-1600.webp?v=1";
@@ -311,4 +312,79 @@ test("sameFileAsHero matches a card photo that is one of the hero's files, compa
   const bare = { src: "/photo-cdn/bt/f-1600.webp?v=1", srcSet: null, preconnect: null };
   assert.equal(sameFileAsHero("/photo-cdn/bt/f-1600.webp?v=1", bare), bare);
   assert.deepEqual(heroFiles(null), []);
+});
+
+// AA-1480: with the CIS setting on the photo CDN the catalog sends the files themselves, one URL per size.
+const FILE = (w: number) => `${PHOTO_CDN_ORIGIN}/arcadia/fern-${w}.webp?v=ab12`;
+const noFetch = (async (input: string | URL | Request) => {
+  throw new Error(`no lookup expected: ${String(input)}`);
+}) as typeof fetch;
+async function withoutLookups(run: () => Promise<void>) {
+  let calls = 0;
+  await withFetch((async (i: string | URL | Request) => { calls += 1; return noFetch(i); }) as typeof fetch, run);
+  assert.equal(calls, 0);
+}
+
+test("CDN URLs: the hero uses the files the catalog sent, same-origin, with no lookup", async () => {
+  await withoutLookups(async () => {
+    assert.deepEqual(await resolveHeroPhoto({ large: FILE(1600), medium: FILE(960), small: FILE(600) }), {
+      src: "/photo-cdn/arcadia/fern-1600.webp?v=ab12",
+      srcSet:
+        "/photo-cdn/arcadia/fern-600.webp?v=ab12 600w, /photo-cdn/arcadia/fern-960.webp?v=ab12 960w, " +
+        "/photo-cdn/arcadia/fern-1600.webp?v=ab12 1600w",
+      preconnect: null,
+    });
+    // no 960 w file yet: CIS repeats the large one, which must not be offered as 960 w
+    assert.equal(
+      (await resolveHeroPhoto({ large: FILE(1600), medium: FILE(1600), small: FILE(600) }))?.srcSet,
+      "/photo-cdn/arcadia/fern-600.webp?v=ab12 600w, /photo-cdn/arcadia/fern-1600.webp?v=ab12 1600w",
+    );
+    // one URL only (an answer cached before the size fields): the large file, never a wrong width
+    assert.deepEqual(await resolveHeroPhoto(FILE(1600)), {
+      src: "/photo-cdn/arcadia/fern-1600.webp?v=ab12", srcSet: null, preconnect: null,
+    });
+  });
+});
+
+test("CDN URLs: cards and tiles are rewritten same-origin with no lookup and no cap, and still match the hero", async () => {
+  await withoutLookups(async () => {
+    const urls = Array.from({ length: 30 }, (_, i) => `${PHOTO_CDN_ORIGIN}/arcadia/p${i}-600.webp?v=1`);
+    const m = await resolvePhotoMap([...urls, FILE(600), null]);
+    assert.equal(m.size, 31);
+    assert.equal(m.get(urls[29]), "/photo-cdn/arcadia/p29-600.webp?v=1");
+    const hero = await resolveHeroPhoto({ large: FILE(1600), medium: FILE(960), small: FILE(600) });
+    assert.equal(sameFileAsHero(m.get(FILE(600)), hero), hero);
+  });
+});
+
+test("a hand-made cover on another host is used as is: no lookup, no made-up sizes", async () => {
+  const own = "https://photos.example/covers/fern-gate.jpg?id=7";
+  await withoutLookups(async () => {
+    assert.deepEqual(await resolveHeroPhoto({ large: own, medium: own, small: own }), { src: own, srcSet: null, preconnect: null });
+    assert.equal((await resolvePhotoMap([own])).size, 0);
+    assert.equal(sizedPhotoUrl(own, "small"), own);
+  });
+});
+
+test("no photo: a null, empty or missing URL gives no hero (the page shows its placeholder)", async () => {
+  await withoutLookups(async () => {
+    for (const p of [null, undefined, "", { large: null }, { large: undefined, small: null }, { large: "" }]) {
+      assert.equal(await resolveHeroPhoto(p), null);
+    }
+  });
+});
+
+test("CIS route URLs per size resolve as the one URL did before (an answer with or without the size fields)", async () => {
+  await withFetch(catalogAnswer(PHOTO_CDN_ORIGIN + "/bhutan", "redirect"), async () => {
+    const before = await resolveHeroPhoto(`${P}?size=large`);
+    assert.deepEqual(
+      await resolveHeroPhoto({ large: `${P}?size=large`, medium: `${P}?size=medium`, small: `${P}?size=small` }),
+      before,
+    );
+  });
+});
+
+test("the CSP lets a page load a photo from the photo CDN directly (og cards, galleries, lazy photos)", () => {
+  const img = contentSecurityPolicy().split("; ").find((d) => d.startsWith("img-src "));
+  assert.ok(img?.split(" ").includes("https:"));
 });

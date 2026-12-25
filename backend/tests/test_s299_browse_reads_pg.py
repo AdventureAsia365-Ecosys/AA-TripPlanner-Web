@@ -27,14 +27,16 @@ import pytest
 asyncpg = pytest.importorskip("asyncpg")
 
 from backend.browse import catalog as cat  # noqa: E402
+from backend.browse import tenant_tours  # noqa: E402
 
-# The S298 statement (before S299), kept verbatim as the parity reference.
+# The S298 statement (before S299), the parity reference (AA-1480 put the cover URLs in the place of the
+# cover path, in both).
 TOUR_BY_SLUG_SQL_S298 = """
     SELECT t.source_system, t.source_id, t.tour_id::text AS tour_id, t.source_version, t.sku, t.slug,
            t.title, t.subtitle, t.summary, t.description, t.highlights, t.country, t.duration_raw,
            t.duration_days, t.activities, t.inclusions, t.exclusions, t.best_time_to_go, t.group_size,
-           t.lifecycle_stage, t.itinerary_text, t.cover_photo_path, t.photo_count, t.published_at,
-           t.updated_at, t.content_hash, t.text_updated_at
+           t.lifecycle_stage, t.itinerary_text, t.cover_url_large, t.cover_url_medium,
+           t.cover_url_small, t.photo_count, t.published_at, t.updated_at, t.content_hash, t.text_updated_at
     FROM catalog.v_tour t
     WHERE t.slug = $1 OR left(replace(t.source_id, '-', ''), 8) = $2
     ORDER BY (t.slug = $1) DESC
@@ -68,11 +70,15 @@ CREATE INDEX idx_aa_internal_raw_tours_country ON silver_aa_internal.raw_tours (
 CREATE TABLE shared.place_photo (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tour_id uuid, destination_id uuid, place_label text,
     width int, height int, match_source text, updated_at timestamptz, file_name text, sha256 text, status text,
-    s3_key_large text, created_at timestamptz);
+    s3_key_large text, s3_key_medium text, s3_key_small text, created_at timestamptz);
+-- CIS 566 reads the setting cis.photos.public_host here
+CREATE TABLE shared.v_photo_public_host (public_host text NOT NULL);
+INSERT INTO shared.v_photo_public_host VALUES ('cis_api');
 CREATE INDEX place_photo_tour_idx ON shared.place_photo (tour_id) WHERE tour_id IS NOT NULL;
 CREATE INDEX place_photo_sha256_matched_idx ON shared.place_photo (sha256, created_at, id)
     WHERE status = 'matched' AND s3_key_large IS NOT NULL AND sha256 IS NOT NULL;
-GRANT SELECT ON gold_aa_internal.published_tours, silver_aa_internal.raw_tours, shared.place_photo TO {owner};
+GRANT SELECT ON gold_aa_internal.published_tours, silver_aa_internal.raw_tours, shared.place_photo,
+    shared.v_photo_public_host TO {owner};
 ALTER TABLE gold_aa_internal.published_tours ENABLE ROW LEVEL SECURITY;
 ALTER TABLE gold_aa_internal.published_tours FORCE ROW LEVEL SECURITY;
 ALTER TABLE silver_aa_internal.raw_tours ENABLE ROW LEVEL SECURITY;
@@ -87,17 +93,42 @@ CREATE POLICY tenant_isolation ON silver_aa_internal.raw_tours
     USING (tenant_id = (NULLIF(current_setting('app.tenant_id', true), ''))::uuid);
 
 SET ROLE {owner};
--- CIS 290: shared.v_tour_photos (verbatim body)
+-- CIS 566: shared.photo_public_url (verbatim body)
+CREATE FUNCTION shared.photo_public_url(photo_id uuid, size text, s3_key_large text, s3_key_medium text,
+                                        s3_key_small text, sha256 text, public_host text)
+    RETURNS text
+    LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog
+AS $fn$
+    SELECT CASE
+             WHEN size IS NULL OR size NOT IN ('large', 'medium', 'small') THEN NULL
+             WHEN public_host = 'cdn' AND k.s3_key ~ '^photos/[A-Za-z0-9_.~/-]+$'
+             THEN 'https://img.lumiguides.it.com/' || substr(k.s3_key, 8)
+                  || CASE WHEN sha256 <> '' THEN '?v=' || left(sha256, 12) ELSE '' END
+             ELSE 'https://api-cis.lumiguides.it.com/content/photos/' || photo_id::text || '?size=' || size
+           END
+      FROM (SELECT CASE size WHEN 'large' THEN s3_key_large
+                             WHEN 'medium' THEN COALESCE(s3_key_medium, s3_key_large)
+                             WHEN 'small' THEN s3_key_small END AS s3_key) k
+$fn$;
+-- CIS 290: shared.v_tour_photos, the URL columns of CIS 566 appended
 CREATE VIEW shared.v_tour_photos AS
 SELECT p.tour_id, p.id AS photo_id, '/content/photos/' || COALESCE(c.id, p.id)::text AS path, p.place_label,
        p.destination_id, p.width, p.height, p.match_source, p.updated_at,
        row_number() OVER (PARTITION BY p.tour_id
-                          ORDER BY (p.match_source = 'manual') DESC, p.file_name) AS position
+                          ORDER BY (p.match_source = 'manual') DESC, p.file_name) AS position,
+       shared.photo_public_url(f.id, 'large', f.s3_key_large, f.s3_key_medium, f.s3_key_small, f.sha256,
+                               h.public_host) AS url_large,
+       shared.photo_public_url(f.id, 'medium', f.s3_key_large, f.s3_key_medium, f.s3_key_small, f.sha256,
+                               h.public_host) AS url_medium,
+       shared.photo_public_url(f.id, 'small', f.s3_key_large, f.s3_key_medium, f.s3_key_small, f.sha256,
+                               h.public_host) AS url_small
   FROM shared.place_photo p
   LEFT JOIN LATERAL (
         SELECT q.id FROM shared.place_photo q
          WHERE q.sha256 = p.sha256 AND q.status = 'matched' AND q.s3_key_large IS NOT NULL
          ORDER BY q.created_at, q.id LIMIT 1) c ON p.sha256 IS NOT NULL
+  LEFT JOIN shared.place_photo f ON f.id = COALESCE(c.id, p.id)
+ CROSS JOIN shared.v_photo_public_host h
  WHERE p.status = 'matched' AND p.tour_id IS NOT NULL AND p.s3_key_large IS NOT NULL;
 
 -- CIS 273: catalog._live_tour (verbatim body)
@@ -117,11 +148,12 @@ SELECT rt.tour_id,
    AND rt.source_status = 'active'
    AND rt.deleted_at IS NULL;
 
--- CIS 359: catalog.v_tour (verbatim body)
+-- CIS 359: catalog.v_tour, the cover URLs of CIS 566 appended
 CREATE VIEW catalog.v_tour WITH (security_barrier = true) AS
 WITH enriched AS (
     SELECT l.*,
-           cover.path AS cover_photo_path,
+           cover.path AS cover_photo_path, cover.url_large AS cover_url_large,
+           cover.url_medium AS cover_url_medium, cover.url_small AS cover_url_small,
            COALESCE(photos.n, 0) AS photo_count,
            photos.last_update AS photos_updated_at,
            COALESCE(
@@ -172,10 +204,16 @@ SELECT 'cis'::text                AS source_system,
            e.country, e.duration, e.activities, e.inclusions, e.exclusions, e.best_time_to_go,
            e.group_size, e.lifecycle_stage::text, e.sku, e.cover_photo_path
        )::text)                   AS content_hash,
-       COALESCE(e.master_updated_at, e.published_at) AS text_updated_at
+       COALESCE(e.master_updated_at, e.published_at) AS text_updated_at,
+       e.cover_url_large, e.cover_url_medium, e.cover_url_small
   FROM enriched e;
+CREATE VIEW catalog.v_tour_photo WITH (security_barrier = true) AS
+SELECT 'cis'::text AS source_system, t.source_id, p.tour_id, p.photo_id, p.path, p.place_label, p.destination_id,
+       p.width, p.height, p.position, p.updated_at, p.url_large, p.url_medium, p.url_small
+  FROM catalog._live_tour t
+  JOIN shared.v_tour_photos p ON p.tour_id = t.tour_id;
 RESET ROLE;
-GRANT SELECT ON catalog.v_tour TO {reader};
+GRANT SELECT ON catalog.v_tour, catalog.v_tour_photo TO {reader};
 """
 
 
@@ -206,10 +244,11 @@ SELECT r.tour_id, '{AA_MASTER}',
        now() - interval '30 days', now() - interval '3 days'
   FROM silver_aa_internal.raw_tours r;
 INSERT INTO shared.place_photo (tour_id, place_label, width, height, match_source, updated_at, file_name, sha256,
-       status, s3_key_large, created_at)
+       status, s3_key_large, s3_key_medium, s3_key_small, created_at)
 SELECT t.tour_id, 'Label', 1600, 1067, CASE WHEN k = 1 THEN 'manual' ELSE 'auto' END,
        now() - (k || ' days')::interval, 'f' || k || '.jpg', md5((k % 7)::text || t.tour_id::text), 'matched',
-       'k/' || k, now() - (k || ' hours')::interval
+       'photos/arcadia/f' || k || '-1600.webp', CASE WHEN k <> 1 THEN 'photos/arcadia/f' || k || '-960.webp' END,
+       'photos/arcadia/f' || k || '-600.webp', now() - (k || ' hours')::interval
   FROM (SELECT tour_id FROM silver_aa_internal.raw_tours ORDER BY tour_id LIMIT {n_photo_tours}) t,
        generate_series(1, {photos_per_tour}) k;
 ANALYZE;
@@ -331,3 +370,53 @@ async def test_tour_by_slug_reads_the_full_row_of_one_tour_only(db):
     # applied above the view).
     full = [n for n in _nodes(old) if n.get("Relation Name") == "published_tours"]
     assert full and max(n["Actual Rows"] * n.get("Actual Loops", 1) for n in full) >= live
+
+
+# AA-1480: the SQL that read the cover's path before the finished URLs, for the parity check below.
+COUNTRIES_PATH_SQL = """
+    SELECT t.country, (array_agg(t.cover_photo_path ORDER BY t.photo_count DESC, t.published_at DESC, t.tour_id)
+                       FILTER (WHERE t.cover_photo_path IS NOT NULL))[1] AS path
+    FROM catalog.v_tour t WHERE t.lifecycle_stage IS DISTINCT FROM 'retired' GROUP BY t.country
+"""
+
+
+async def test_aa1480_the_published_urls_are_the_path_on_the_cis_host_then_the_cdn_file(db):
+    rd, su = db
+    # one tour with the most photos per country, so the country cover has no tie
+    await su.execute("DELETE FROM shared.place_photo p USING silver_aa_internal.raw_tours r WHERE r.tour_id = p.tour_id "
+                     "AND p.tour_id <> (SELECT min(q.tour_id::text)::uuid FROM shared.place_photo q "
+                     "JOIN silver_aa_internal.raw_tours s ON s.tour_id = q.tour_id WHERE s.country = r.country)")
+    paths = {r["tour_id"]: r["cover_photo_path"] for r in await rd.fetch(
+        "SELECT tour_id::text AS tour_id, cover_photo_path FROM catalog.v_tour")}
+    ids = list(paths)
+    assert sum(p is not None for p in paths.values()) >= 4 and None in paths.values()
+    for host in ("cis_api", "cdn"):
+        await su.execute("UPDATE shared.v_photo_public_host SET public_host = $1", host)
+
+        def check(url, path, size, host=host):
+            if path is None:
+                assert url is None
+            elif host == "cis_api":
+                assert url == f"https://api-cis.lumiguides.it.com{path}?size={size}"
+            else:   # the cover (f1) has no medium file: the large one stands in (CIS 566)
+                width = {"large": 1600, "medium": 1600, "small": 600}[size]
+                assert url.startswith(f"https://img.lumiguides.it.com/arcadia/f1-{width}.webp?v=")
+
+        cards = await rd.fetch(cat.TOUR_CARDS_SQL, None, None, None)
+        assert cards
+        for r in cards:
+            for size in ("large", "medium", "small"):
+                check(r[f"cover_url_{size}"], paths[r["tour_id"]], size)
+        covers = {r["tour_id"]: r for r in await rd.fetch(tenant_tours.COVERS_SQL, ids)}
+        assert set(covers) == {t for t, p in paths.items() if p}
+        for t, r in covers.items():
+            check(r["url_large"], paths[t], "large")
+            check(r["url_small"], paths[t], "small")
+        want = {r["country"]: r["path"] for r in await rd.fetch(COUNTRIES_PATH_SQL)}
+        got = {r["country"]: json.loads(r["cover_urls"] or "{}") for r in await rd.fetch(cat.COUNTRIES_SQL)}
+        assert set(got) == set(want) and any(want.values())
+        for country, cover in got.items():
+            check(cover.get("large"), want[country], "large")
+            check(cover.get("small"), want[country], "small")
+        for r in await rd.fetch(cat.TOUR_PHOTOS_SQL, next(t for t, p in paths.items() if p)):
+            assert r["path"].startswith("/content/photos/") and r["url_large"] and r["url_medium"] and r["url_small"]

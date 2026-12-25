@@ -33,7 +33,7 @@ export default function StopPhoto({
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- a CIS photo URL that redirects to the image CDN
+    // eslint-disable-next-line @next/next/no-img-element -- the photo URL CIS publishes (AA-1480)
     <img
       src={src}
       alt=""

@@ -11,15 +11,20 @@
 // carrying presign parameters, or a redirect cached for less than a day, is therefore refused (AA-995 review). Any
 // refusal or failure (timeout, non-redirect answer, odd Location) falls back to the catalog URL, which still works
 // through the 302: the page never loses its photo because of this step.
+// AA-1480: the catalog sends the finished URL of each size. With the CIS setting on the photo CDN that is the file: there
+// is no redirect left to follow, so nothing is fetched and only the same-origin rewrite below applies. The lookup stays
+// for the CIS photo route (the setting's other value, and a page or answer cached before the switch).
 // Pure helpers first (unit-tested in lib/photoResolve.test.ts), then the one server function.
+import { isPhotoRoute } from "./photos.ts";
 
 export type PhotoSize = "small" | "medium" | "large";
 
 // The same catalog photo at another size (the browse API sends `?size=large` covers; small = 600 w, large = 1600 w).
-// "medium" (960 w) is not served by CIS yet (it answers 422): resolveHeroPhoto asks for it and uses it only when the
-// catalog redirects it to a file, so the rendition is picked up without a TripPlanner change once CIS stores it.
+// "medium" (960 w) is used only when the catalog redirects it to a file. Only the CIS photo route has a size query: any
+// other URL is one file and is returned as is.
 export function sizedPhotoUrl(url: string | null | undefined, size: PhotoSize): string | null {
   if (!url) return null;
+  if (!isPhotoRoute(url)) return url;
   try {
     const u = new URL(url);
     u.searchParams.set("size", size);
@@ -143,6 +148,7 @@ export function forgetRedirects(): void {
 // The CDN file a catalog photo URL redirects to, or null (no redirect, a refused target, an error or a timeout).
 // `signal` replaces the per-call timeout (resolvePhotoMap shares one deadline between its lookups).
 export async function resolveRedirect(url: string, signal?: AbortSignal): Promise<string | null> {
+  if (!isPhotoRoute(url)) return null; // already a file (AA-1480): nothing to look up, and no fetch of another host
   const known = rememberedRedirect(url);
   if (known) return known;
   try {
@@ -169,6 +175,7 @@ export async function resolveRedirect(url: string, signal?: AbortSignal): Promis
 // slow or failing catalog costs the ISR render at most that long, never one timeout per photo. Answer: catalog URL ->
 // same-origin URL (or another resolved https URL), only for the lookups that succeeded; the caller keeps the catalog
 // URL for every other photo (the 302 still works). Same refusal rules as resolvePhotoUrl (redirectTarget).
+// AA-1480: a URL that is already a photo CDN file needs no lookup (and does not count against `max`): same-origin at once.
 export const RESOLVE_MAX = 24;
 
 // The distinct non-empty URLs, in first-seen order, at most `max`.
@@ -185,8 +192,13 @@ export async function resolvePhotoMap(
   urls: Iterable<string | null | undefined>,
   max: number = RESOLVE_MAX,
 ): Promise<Map<string, string>> {
-  const list = uniquePhotoUrls(urls, max);
+  const all = uniquePhotoUrls(urls, Infinity);
   const out = new Map<string, string>();
+  for (const u of all) {
+    const own = isPhotoRoute(u) ? u : sameOriginPhotoUrl(u);
+    if (own !== u) out.set(u, own);
+  }
+  const list = all.filter(isPhotoRoute).slice(0, max);
   if (list.length === 0) return out;
   const deadline = AbortSignal.timeout(RESOLVE_TIMEOUT_MS);
   const targets = await Promise.all(list.map((u) => resolveRedirect(u, deadline)));
@@ -203,19 +215,45 @@ export interface HeroPhoto {
   preconnect: string | null;
 }
 
-// A page hero from one catalog photo URL: the variants resolved in parallel, as a srcset (600 w / [960 w] / 1600 w;
-// at 390 @2x the browser takes the large one). 960 w only when the catalog redirects `size=medium` to a file (see
-// sizedPhotoUrl). Resolved CDN files are served same-origin (sameOriginPhotoUrl); a URL that stays on another host
-// (the catalog URL after a failed lookup) keeps a preconnect.
-export async function resolveHeroPhoto(url: string | null | undefined): Promise<HeroPhoto | null> {
-  const large = sizedPhotoUrl(url, "large");
-  const small = sizedPhotoUrl(url, "small");
-  const medium = sizedPhotoUrl(url, "medium");
-  if (!large) return null;
-  const [l, s, m] = await Promise.all([resolvePhotoUrl(large), resolvePhotoUrl(small), medium ? resolveRedirect(medium) : null]);
+// One photo in the sizes the catalog sent. `medium` / `small` are absent from an answer cached before AA-1480.
+export interface PhotoSizes {
+  large: string | null | undefined;
+  medium?: string | null;
+  small?: string | null;
+}
+
+// The URL of each size: from the one URL of the CIS photo route, else the files the catalog sent.
+function heroSizes(p: PhotoSizes | null | undefined) {
+  if (!p?.large) return null;
+  if (!isPhotoRoute(p.large)) return { large: p.large, small: p.small, medium: p.medium };
+  const at = (size: PhotoSize) => sizedPhotoUrl(p.large, size);
+  return { large: at("large") as string, small: at("small"), medium: at("medium") };
+}
+
+// The 960 w file, or null: a route URL counts only when it redirects to a file.
+async function resolveMedium(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  return isPhotoRoute(url) ? resolveRedirect(url) : url;
+}
+
+// A page hero from one catalog photo: the variants resolved in parallel, as a srcset (600 w / [960 w] / 1600 w;
+// at 390 @2x the browser takes the large one). 960 w only when it is a file of its own: the catalog redirects
+// `size=medium` to one, or sends its URL (it repeats the large file when the photo has no 960 w). The CIS photo route
+// gives every size from one URL (sizedPhotoUrl); for a file each size is the URL the catalog sent, and a photo with one
+// file for all sizes (a hand-made cover) has no srcset. CDN files are served same-origin (sameOriginPhotoUrl); a URL
+// that stays on another host (the catalog URL after a failed lookup) keeps a preconnect.
+export async function resolveHeroPhoto(photo: PhotoSizes | string | null | undefined): Promise<HeroPhoto | null> {
+  const sizes = heroSizes(typeof photo === "string" ? { large: photo } : photo);
+  if (!sizes) return null;
+  const { large, small, medium } = sizes;
+  const [l, s, m] = await Promise.all([resolvePhotoUrl(large), resolvePhotoUrl(small), resolveMedium(medium)]);
   const src = sameOriginPhotoUrl(l ?? large);
-  const smallSrc = s ? sameOriginPhotoUrl(s) : null;
-  const mediumSrc = m ? sameOriginPhotoUrl(m) : null;
+  const other = (u: string | null) => {
+    const own = u ? sameOriginPhotoUrl(u) : null;
+    return own === src ? null : own;
+  };
+  const smallSrc = other(s);
+  const mediumSrc = other(m);
   return {
     src,
     srcSet: smallSrc ? [`${smallSrc} 600w`, ...(mediumSrc ? [`${mediumSrc} 960w`] : []), `${src} 1600w`].join(", ") : null,

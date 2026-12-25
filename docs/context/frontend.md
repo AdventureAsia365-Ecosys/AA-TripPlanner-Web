@@ -240,7 +240,8 @@
   (`resolvePhotoMap`: up to 24 distinct URLs in parallel under ONE shared 1.5 s deadline): every tile of
   `/destinations` and the tour cards of a destination page. Every other photo (places list, photo ribbons, home)
   keeps the catalog URL. Same browse reads per page as before. Since S256 a resolved photo-CDN file is served
-  **same-origin** as `/photo-cdn/<path>?v=…`, an external rewrite in `next.config.mjs` to the CIS photo CDN
+  **same-origin** (AA-1480: with the CIS setting on the photo CDN the catalog sends the file URLs of every size, so there
+  is no 302 to follow and only this rewrite is left) as `/photo-cdn/<path>?v=…`, an external rewrite in `next.config.mjs` to the CIS photo CDN
   (`img.lumiguides.it.com`, AA-844); CloudFront caches the versioned file (behaviour `/photo-cdn/*`, `?v=` in the
   cache key, AA-CIS-Infra `tripplanner_web_edge.tf`) and the browser reuses the HTML connection (no preconnect needed). The hero also asks the catalog for
   `?size=medium` (960 w) and adds it to the srcset only when CIS redirects it to a file (CIS answers 422 today).

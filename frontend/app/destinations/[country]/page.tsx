@@ -154,7 +154,7 @@ export default async function DestinationRoute({ params }: Props) {
   // 3.9 s depending on whether that chain fell before the first paint). The places list and the ribbon stay on the
   // catalog URL: they are further down, in content-visibility sections, and were not fetched during load.
   const [hero, cardPhotos] = await Promise.all([
-    resolveHeroPhoto(d.cover_url),
+    resolveHeroPhoto({ large: d.cover_url, medium: d.cover_url_medium, small: d.cover_url_small }),
     resolvePhotoMap(firstPage.filter((_, i) => tourPhoto[i]).map(cardCover)),
   ]);
   let noPhoto = 0;

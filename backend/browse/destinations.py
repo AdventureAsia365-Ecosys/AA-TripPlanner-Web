@@ -46,7 +46,7 @@ class _Pool(Protocol):
 # stable component_id (uuid5).
 # AA-997: a merged row (it has a v_destination_redirect entry) is not served here: the handler redirects it.
 DEST_SQL = f"""
-    SELECT d.destination_id AS id, d.name, d.country, d.cover_image_url, d.geo_status, d.located_by, d.precision,
+    SELECT d.destination_id AS id, d.name, d.country, d.cover_url_large, d.geo_status, d.located_by, d.precision,
            {LINE_COLS_SQL}
     FROM catalog.v_destination d
     WHERE d.destination_id = $1::uuid
@@ -81,7 +81,8 @@ async def destination_detail(destination_id: str, *, pool: _Pool) -> dict | None
         "id": str(dest["id"]),
         "name": dest["name"],
         "country": dest["country"],
-        "cover_image_url": dest["cover_image_url"],
+        # AA-1480: the finished URL (the place's AA photo, or the cover a person typed by hand); the field keeps its name
+        "cover_image_url": dest["cover_url_large"] or None,
         # AA-997: a hidden place keeps its name and photo but never its location fields
         **({"location_hidden": True} if hidden else geo_fields(dest)),
         "components": [

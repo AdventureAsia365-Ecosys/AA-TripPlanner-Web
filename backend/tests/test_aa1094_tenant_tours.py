@@ -38,7 +38,7 @@ def _tour_row(**over):
            "highlights": json.dumps(["Invented viewpoint", "Invented village"]),
            "itinerary_text": "Day 1 — Arrive\nInvented day.", "seo_title": "Invented", "seo_meta": "Invented meta",
            "country": "Laos", "duration_raw": "5 days", "duration_days": 5, "best_time_to_go": "November to March",
-           "cover_photo_path": "/photos/x.jpg", "photo_count": 2, "version_id": str(uuid.uuid4()),
+           "photo_count": 2, "version_id": str(uuid.uuid4()),
            "text_updated_at": WHEN, "human_edited": False, "content_hash": "abc"}
     row.update(over)
     return row
@@ -50,10 +50,15 @@ class _PgError(Exception):
         self.sqlstate = sqlstate
 
 
+PHOTO = {"photo_id": "p1", "path": "/photos/a.jpg", "place_label": "Invented lake", "destination_id": None,
+         "width": 800, "height": 600, "position": 1,
+         **{f"url_{s}": f"https://img.example/a-{s}.webp" for s in ("large", "medium", "small")}}
+
+
 class FakePool:
     """fetchrow = the tenant lookup; fetch = the view (by SQL) and the photo / cover reads."""
 
-    def __init__(self, site=None, tours=(), error=None, photos=()):
+    def __init__(self, site=None, tours=(), error=None, photos=(PHOTO,)):
         self.site, self.tours, self.error, self.photos, self.calls = site, list(tours), error, list(photos), []
 
     async def fetchrow(self, sql, *args):
@@ -68,6 +73,9 @@ class FakePool:
             return self.tours
         if sql == catalog.TOUR_PHOTOS_SQL:
             return self.photos
+        if sql == tenant_tours.COVERS_SQL:
+            return [{"tour_id": t, **{f"url_{s}": f"https://img.example/{t}-{s}.webp"
+                                      for s in ("large", "medium", "small")}} for t in args[0]]
         return []
 
 
@@ -90,8 +98,11 @@ async def test_an_agency_lists_its_own_tours_with_its_text_and_no_price():
     assert card["ai"] == {"ai_generated": True, "generator": tenant_tours.TENANT_AI_GENERATOR, "model": None,
                           "generated_at": WHEN.isoformat(), "human_edited": False}
     assert set(card) == set(catalog._card({**_tour_row(), "lifecycle_stage": None, "published_at": None,
-                                           "updated_at": None}))
+                                           "updated_at": None, "cover_url_large": None,
+                                           "cover_url_medium": None, "cover_url_small": None}))
     assert "price" not in json.dumps(out) and "from_price" not in card
+    assert card["cover_source"] == "tour"
+    assert card["cover_url_small"] == f"https://img.example/{card['tour_id']}-small.webp"
     ((_, sql, args),) = _view_calls(pool)
     assert args[0] == AGENCY and "WHERE t.tenant_id = $1::uuid" in sql and "SELECT *" not in sql
 
@@ -200,15 +211,15 @@ async def test_a_transient_error_raises_unavailable():
 
 
 async def test_the_tour_page_has_the_tenant_text_photos_and_the_agency():
-    photo = {"photo_id": "p1", "path": "/photos/a.jpg", "place_label": "Invented lake", "destination_id": None,
-             "width": 800, "height": 600, "position": 1}
-    pool = FakePool(tours=[_tour_row()], photos=[photo, dict(photo, photo_id="p2")])
+    pool = FakePool(tours=[_tour_row()], photos=[PHOTO, dict(PHOTO, photo_id="p2")])
     site = tenant_site.shape(_site_row())
     page = await tenant_tours.tour_detail(site, "Invented-Ridge-Trek-Laos-5f1e0c2a ", pool=pool)
     assert page["contract"] == "catalog.tenant_tour" and page["tenant"] == {"slug": "quillmere-voyages",
                                                                              "name": "Quillmere Voyages"}
     assert page["title"] == "Quillmere's ridge walk" and page["itinerary_text"].startswith("Day 1")
     assert [p["photo_id"] for p in page["photos"]] == ["p1"]               # the same file once
+    assert page["cover_url"] == page["photos"][0]["url"] == "https://img.example/a-large.webp"
+    assert page["cover_source"] == "tour" and page["cover_url_small"] == "https://img.example/a-small.webp"
     assert "from_price" not in page and "price" not in json.dumps(page)
     ((_, _, args),) = _view_calls(pool)
     assert args == (AGENCY, "invented-ridge-trek-laos-5f1e0c2a", "5f1e0c2a")

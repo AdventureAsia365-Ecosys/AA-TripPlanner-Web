@@ -4,7 +4,7 @@
 
 One answer serves two readers:
 - the planner's trip panel: a photo per stop and per day (the place's CIS cover photo, ``catalog.v_destination
-  .cover_photo_path``, the photo coverage of AA-997), and the stop's activity for its icon;
+  .cover_url_large`` / ``cover_url_small``, finished URLs since AA-1480, the photo coverage of AA-997), and the stop's activity for its icon;
 - the read-only share / print view (``/plan/shared#s=<ids>``): the shared link carries component ids only, never text,
   so the page shows only what the CIS catalog says about those stops (no text someone typed into a link).
 AA-1439: each stop also carries its tour's published day count and first / last stop day (``backend/shared/tour_days.py``,
@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Any, Optional, Protocol
 
-from backend.browse.catalog import fetch_place_read, photo_url
+from backend.browse.catalog import fetch_place_read
 from backend.browse.destinations import location_hidden
 from backend.browse.shapes import ShapesError, parse_ids
 from backend.shared import component_ids, tour_days
@@ -49,7 +49,7 @@ STOPS_SQL = """
     SELECT c.component_id::text AS id, c.name, c.activity, c.duration_hint,
            c.source_id AS source_tour_id, c.day_index AS source_day_index,
            c.destination_id::text AS destination_id, d.name AS destination_name, d.country,
-           d.precision, d.cover_photo_path, d.lat, d.lng, d.located_by, d.geo_status
+           d.precision, d.cover_url_large, d.cover_url_small, d.lat, d.lng, d.located_by, d.geo_status
     FROM c
     JOIN catalog.v_destination d ON d.destination_id = c.destination_id
     WHERE d.destination_id = ANY (ARRAY(SELECT k.destination_id FROM c k))
@@ -65,7 +65,6 @@ class StopsError(ValueError):
 
 
 def _stop(r: Any) -> dict:
-    path: Optional[str] = r["cover_photo_path"]
     hidden = location_hidden(r)   # AA-997: never the point of a place CIS hides
     return {
         "id": r["id"],
@@ -82,8 +81,8 @@ def _stop(r: Any) -> dict:
         "lat": None if hidden else r["lat"],
         "lng": None if hidden else r["lng"],
         # None = the place has no CIS photo yet: the client shows the activity icon tile instead.
-        "photo_url": photo_url(path, "large"),
-        "photo_url_small": photo_url(path, "small"),
+        "photo_url": r["cover_url_large"] or None,
+        "photo_url_small": r["cover_url_small"] or None,
     }
 
 

@@ -250,7 +250,11 @@ export default async function TourPage({
   );
   const ribbon = ribbonItems.length >= RIBBON_MIN_ANIMATED ? { id: "more-photos", count: ribbonItems.length } : null;
   // The LCP image: the first tour photo, else the fallback cover, resolved to its CDN URL on the server.
-  const hero = await resolveHeroPhoto(photos[0] ? (photos[0].url ?? photos[0].url_small) : t.cover_url);
+  const hero = await resolveHeroPhoto(
+    photos[0]
+      ? { large: photos[0].url ?? photos[0].url_small, medium: photos[0].url_medium, small: photos[0].url_small }
+      : { large: t.cover_url, medium: t.cover_url_medium, small: t.cover_url_small },
+  );
 
   return (
     <>

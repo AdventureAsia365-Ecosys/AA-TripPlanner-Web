@@ -1,10 +1,23 @@
 // AA-995 — photo rules of the customer pages (spec §3.4, §3.6, §4.1 row 7). Pure functions, no imports, so
 // they run in Server Components and in `node --test`.
 
-// The key a cover is compared on: the URL without its query (?size=small|large of the same photo).
+// AA-1480: photo URLs come finished from the CIS catalog (one per size). While the CIS setting names the CIS host they
+// are its photo route (`…/content/photos/<id>?size=…`, a 302 to the file); else they are the file itself. This only
+// recognises the route; no code here may build it (backend/tests/test_aa1480_photo_host_guard.py).
+export function isPhotoRoute(url: string): boolean {
+  return url.includes("/content/photos/");
+}
+
+// The size suffix of a photo CDN file: `<file>-1600.webp`, `-960.webp`, `-600.webp` are one photo.
+const RENDITION = /-(?:1600|960|600)\.webp$/;
+
+// The key a cover is compared on: the photo, whatever its size. A hand-made cover on another host is its whole URL (its
+// query may be what names the picture).
 export function photoKey(url: string | null | undefined): string | null {
   if (!url) return null;
-  return url.split("?")[0];
+  const file = url.split("?")[0];
+  if (isPhotoRoute(url)) return file;
+  return RENDITION.test(file) ? file.replace(RENDITION, "") : url;
 }
 
 // Duplicate-cover rule (spec §3.4): in one list, a cover already shown earlier is not shown again; that

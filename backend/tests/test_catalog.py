@@ -14,7 +14,6 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from backend import config
 from backend.browse import catalog as cat
 from backend.browse import handler as h
 from backend.browse import routes as routes_mod
@@ -94,12 +93,6 @@ def test_source_id_suffix_is_linear_on_long_adversarial_input():
 ])
 def test_months_from_text(text, months):
     assert cat.months_from_text(text) == months
-
-
-def test_photo_url_uses_cis_base(monkeypatch):
-    monkeypatch.setattr(config, "CIS_PUBLIC_API_BASE", "https://cis.example/")
-    assert cat.photo_url("/content/photos/x", "small") == "https://cis.example/content/photos/x?size=small"
-    assert cat.photo_url(None) is None
 
 
 def test_str_list_accepts_the_shapes_cis_stores():
@@ -186,9 +179,9 @@ def _contract_view(tour: dict) -> dict:
     """The catalog.tour v1 part of the answer (the API adds display helpers next to it; AA-1040: and `ai`, the AI mark
     it derives from updated_at / published_at, tests/test_browse_ai_mark.py; AA-1029: and `from_price`, read from the
     Booking contract price.from.v1, tests/test_aa1029_from_price.py)."""
-    extras = {"country_slug", "cover_url", "cover_source", "cover_place", "cover_country", "ai", "from_price"}
+    extras = {"country_slug", "cover_url", "cover_url_medium", "cover_url_small", "cover_source", "cover_place", "cover_country", "ai", "from_price"}
     out = {k: v for k, v in tour.items() if k not in extras}
-    out["photos"] = [{k: v for k, v in p.items() if k not in ("url", "url_small")} for p in tour["photos"]]
+    out["photos"] = [{k: v for k, v in p.items() if not k.startswith("url")} for p in tour["photos"]]
     return out
 
 
@@ -381,7 +374,7 @@ async def test_tour_detail_without_photos_gets_a_labelled_destination_hero(monke
     status, tour, _ = await _get(f"/browse/catalog/tours/{fx.TOURS[0]['slug']}", pool=pool)
     assert status == 200 and tour["photos"] == []
     assert tour["cover_source"] == "destination" and tour["cover_place"] == "Hanoi"
-    assert tour["cover_url"].endswith("?size=large") and "cover_url_small" not in tour
+    assert tour["cover_url"].endswith("?size=large") and tour["cover_url_small"].endswith("?size=small")
     jsonschema.validate(_contract_view(tour), SCHEMA)
     # a tour with its own photos never reads the fallback
     monkeypatch.undo()

@@ -111,7 +111,7 @@ async def test_countries_and_by_country():
 async def test_destination_detail_lists_view_components():
     pool = RecordingPool([
         ("FROM catalog.v_destination d", [
-            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_image_url": None, "geo_status": "ok",
+            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_url_large": None, "geo_status": "ok",
              "located_by": "llm", "precision": "area"}]),
         ("FROM catalog.v_tour_component", [
             {"id": "0f1e2d3c-4b5a-5968-8776-a5b4c3d2e1f0", "name": "That Luang", "activity": "cultural_heritage",
@@ -147,7 +147,7 @@ async def test_suspect_destination_answers_without_any_location_field():
     """AA-997: a hidden place (geo_status 'suspect') keeps name, country and cover, never its location fields."""
     pool = RecordingPool([
         ("FROM catalog.v_destination d", [
-            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_image_url": "https://img.example/v.jpg",
+            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_url_large": "https://img.example/v.jpg",
              "geo_status": "suspect", "located_by": "llm", "precision": "line", "shape_kind": "line",
              "shape_status": "ok", "length_km": 12.0, "min_lat": 17.9, "min_lng": 102.5, "max_lat": 18.0,
              "max_lng": 102.7}]),
@@ -167,7 +167,7 @@ async def test_suspect_destination_answers_without_any_location_field():
 async def test_shown_destination_has_no_location_hidden_flag():
     pool = RecordingPool([
         ("FROM catalog.v_destination d", [
-            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_image_url": None, "geo_status": "manual",
+            {"id": VTE, "name": "Vientiane", "country": "Laos", "cover_url_large": None, "geo_status": "manual",
              "located_by": "manual", "precision": "point"}]),
     ])
     body = json.loads((await h.route("GET", f"/browse/destinations/{VTE}", {}, pool=pool))["body"])

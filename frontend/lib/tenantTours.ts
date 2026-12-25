@@ -158,6 +158,8 @@ export function tenantTourDetail(t: TenantTourDetail): TourDetail {
     lifecycle_stage: null,
     itinerary_text: t.itinerary_text,
     cover_url: t.cover_url,
+    cover_url_medium: t.cover_url_medium,
+    cover_url_small: t.cover_url_small,
     cover_source: t.cover_source,
     cover_place: t.cover_place,
     cover_country: t.cover_country ?? null,

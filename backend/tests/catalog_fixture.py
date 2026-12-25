@@ -162,6 +162,34 @@ COMPONENTS = [
 ]
 
 
+# AA-1480: the host of the photo URLs, as the CIS setting cis.photos.public_host makes the catalog views hand them out
+# (shared.photo_public_url, CIS 566): the CIS photo route of the path, or the file on the photos CDN. The apps never
+# build either form; only this stand-in of the views does.
+CIS_API = "https://api-cis.lumiguides.it.com"
+PHOTO_CDN = "https://img.lumiguides.it.com"
+_CDN_WIDTH = {"large": 1600, "medium": 960, "small": 600}
+
+
+def photo_urls(path: str | None, host: str = CIS_API) -> dict:
+    """{"large", "medium", "small"} as the views publish them for ``path``; every value None without a path."""
+    if not path:
+        return dict.fromkeys(_CDN_WIDTH)
+    if host != PHOTO_CDN:
+        return {size: f"{host}{path}?size={size}" for size in _CDN_WIDTH}
+    name = path.rsplit("/", 1)[-1]
+    return {size: f"{host}/arcadia/{name}-{w}.webp?v={name[:8]}" for size, w in _CDN_WIDTH.items()}
+
+
+def with_photo_urls(row: dict, host: str = CIS_API) -> dict:
+    """The row with the URL columns CIS 566 appended next to its ``cover_photo_path`` / photo ``path`` (a URL column the
+    row already has is kept)."""
+    out = dict(row)
+    for column, prefix in (("cover_photo_path", "cover_url_"), ("path", "url_")):
+        if column in row:
+            out = {**{prefix + size: u for size, u in photo_urls(row[column], host).items()}, **out}
+    return out
+
+
 def _visible(t: dict) -> bool:
     return t["lifecycle_stage"] != cat.HIDDEN_LIFECYCLE
 
@@ -179,7 +207,9 @@ class FakeCatalogPool:
     An unknown query returns no rows (so the planner's other reads show their empty states)."""
 
     def __init__(self, tours: list[dict] | None = None, stops: list[dict] | None = None,
-                 components: list[dict] | None = None, dest_photos: list[dict] | None = None):
+                 components: list[dict] | None = None, dest_photos: list[dict] | None = None,
+                 photo_host: str = CIS_API):
+        self.photo_host = photo_host        # AA-1480: which host the views' photo URLs name
         self.tours = TOURS if tours is None else tours
         self.stops = STOPS if stops is None else stops
         self.components = PLANNER_COMPONENTS if components is None else components
@@ -199,6 +229,14 @@ class FakeCatalogPool:
 
     async def fetch(self, query: str, *args: Any) -> list[dict]:
         self.calls.append((query, args))
+        rows = [with_photo_urls(r, self.photo_host) for r in self._rows(query, args)]
+        if _norm(query) == _norm(cat.COUNTRIES_SQL):    # the cover of one tour, every size of the same photo
+            for r in rows:
+                path = r["cover_photo_path"]
+                r["cover_urls"] = json.dumps(photo_urls(path, self.photo_host)) if path else None
+        return rows
+
+    def _rows(self, query: str, args: tuple) -> list[dict]:
         q = _norm(query)
         if q in (_norm(cat.TOUR_CARDS_SQL), _norm(cat.TOUR_CARDS_SQL_PRE_359)):
             country, lo, hi = args
@@ -299,7 +337,7 @@ class FakeCatalogPool:
                                if suffix and t["source_id"].replace("-", "")[:8] == suffix), None)
             if hit is not None and _norm(query) == _norm(cat.TOUR_BY_SLUG_SQL_PRE_359):
                 hit = {**hit, "text_updated_at": None}
-            return hit
+            return None if hit is None else with_photo_urls(hit, self.photo_host)
         rows = await self.fetch(query, *args)
         return rows[0] if rows else None
 
