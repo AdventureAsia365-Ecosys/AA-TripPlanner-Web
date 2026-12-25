@@ -203,7 +203,9 @@
   {agency}" on an agency's planner, "Send to your agency" on Adventure Asia's. It opens `/plan?shared=1#…`
   (`plannerHref`), where `components/SharedPrefill.tsx` puts the stops on the recipient's own trip (asking first when
   that trip has stops) and the planner's end action takes over. The link preview (`lib/brand.ts` `sharedTripMetadata`)
-  is fixed per planner: the server never sees the fragment, so it can hold nothing of the trip.
+  is fixed per planner: the server never sees the fragment, so it can hold nothing of the trip. The words of the next
+  step and the preview are the setting `tripplanner.shared_trip.wording` (`shared_trip` of `/browse/planner-settings`,
+  `sharedTripWording`; the code words serve until CIS seeds the key); only `{agency}` is filled in.
 - `/tours/[slug]` and `/destinations/[country]`: Server Components with ISR (30 min, the browse
   CDN TTL), JSON-LD (`TouristTrip`, `TouristDestination`), `sitemap.xml`, `robots.txt`.
 - **Tour preview before publishing (AA-1181 b):** `/preview/tours/[token]` renders a hand-made tour that is not

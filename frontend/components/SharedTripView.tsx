@@ -12,6 +12,7 @@
 // calendar file (.ics) needs a start date the traveller picks.
 import { useEffect, useMemo, useState } from "react";
 import { fetchStops, type StopDetail } from "@/lib/api";
+import type { SharedTripWording } from "@/lib/brand";
 import { assignDays, groupByDay, type DayGroup } from "@/lib/itineraryOrder";
 import { kindLabel, placeKind } from "@/lib/placeIcon";
 import { printInLightTheme } from "@/lib/printTheme";
@@ -88,19 +89,16 @@ function useSharedTrip() {
 
 /** The one next step of whoever opened the link: the trip in the planner, whose end action sends it to the agency (its
  * lead form) or, on Adventure Asia's planner, hands it to the traveller's own agency (lib/advisorDemo.ts). The CIS tenant
- * view publishes no public contact of an agency, so there is no mail or phone link to offer here. */
-function NextStep({ href, agencyName }: { href: string; agencyName: string | null }) {
+ * view publishes no public contact of an agency, so there is no mail or phone link to offer here. The words are a setting
+ * (lib/brand.ts sharedTripWording). */
+function NextStep({ href, wording }: { href: string; wording: SharedTripWording }) {
   return (
     <section aria-label="Next step" className="tp-no-print mt-4 rounded-card border border-k-line bg-k-card p-4">
       <ButtonLink href={href} size="lg" className="min-h-12 w-full sm:w-auto" data-testid="shared-next-step">
         <Icon name="chat" className="h-4 w-4" />
-        {agencyName ? `Contact ${agencyName}` : "Send to your agency"}
+        {wording.action}
       </ButtonLink>
-      <p className="mt-2 text-small text-k-muted">
-        {agencyName
-          ? `Opens this trip in the planner, where you send it to ${agencyName} with your contact details.`
-          : "Opens this trip in the planner, where you can change it and pass it to your travel agency."}
-      </p>
+      <p className="mt-2 text-small text-k-muted">{wording.note}</p>
     </section>
   );
 }
@@ -260,7 +258,13 @@ function NoTrip({ phase, planHref, retry }: { phase: "empty" | "failed" | "gone"
   );
 }
 
-export default function SharedTripView({ planHref, agencyName }: { planHref: string; agencyName: string | null }) {
+interface SharedTripViewProps {
+  planHref: string;
+  agencyName: string | null;
+  wording: SharedTripWording;
+}
+
+export default function SharedTripView({ planHref, agencyName, wording }: SharedTripViewProps) {
   const { shared, stops, phase, retry } = useSharedTrip();
 
   // Printing always uses the light theme (dark text on white paper), whatever theme the viewer reads in.
@@ -285,7 +289,7 @@ export default function SharedTripView({ planHref, agencyName }: { planHref: str
 
       {phase === "loading" || (phase === "ready" && shared) ? (
         <>
-          <NextStep href={next} agencyName={agencyName} />
+          <NextStep href={next} wording={wording} />
           <TripTools stops={stops} title={title} />
           <div className="mt-6">
             <TripMap stops={stops} loading={phase === "loading"} title={title} />

@@ -245,24 +245,61 @@ export function tenantMetadata(site: TenantMetaSite | null) {
 /** AA-1347: the link preview picture of a shared trip: neutral (no brand, no trip content), the same for every link. */
 export const SHARED_TRIP_IMAGE = { url: "/brand/shared-trip-preview.png", width: 1200, height: 630, alt: "A route with stops on a map" };
 
+// AA-1347: the shared trip page's sales wording is the CIS setting tripplanner.shared_trip.wording, served by
+// GET /browse/planner-settings (`shared_trip`). These words (the same as backend/config.py SHARED_TRIP_WORDING) serve only
+// when that answer is missing or unusable.
+const SHARED_TRIP_FALLBACK = {
+  agency_action: "Contact {agency}",
+  agency_note: "Opens this trip in the planner, where you send it to {agency} with your contact details.",
+  agency_preview_title: "Shared trip plan · {agency}",
+  agency_preview_description: "A trip plan day by day: see the stops on a map and contact {agency} about it.",
+  own_action: "Send to your agency",
+  own_note: "Opens this trip in the planner, where you can change it and pass it to your travel agency.",
+  own_preview_title: "Shared trip plan · Adventure Asia",
+  own_preview_description:
+    "A trip plan built from real Adventure Asia tours, shared read-only: see the stops on a map, day by day.",
+};
+
+export interface SharedTripWording {
+  action: string;
+  note: string;
+  previewTitle: string;
+  previewDescription: string;
+}
+
+/** The wording of one planner's shared trip page from the settings answer's `shared_trip`: an agency's lines with its
+ * name, or Adventure Asia's own (`agencyName` null). Only "{agency}" is ever filled in, never anything of a trip. */
+export function sharedTripWording(served: unknown, agencyName: string | null): SharedTripWording {
+  const s = (served ?? {}) as Record<string, unknown>;
+  const line = (part: "action" | "note" | "preview_title" | "preview_description"): string => {
+    const key = `${agencyName === null ? "own" : "agency"}_${part}` as const;
+    const value = s[key];
+    const text = typeof value === "string" && value.trim() ? value : SHARED_TRIP_FALLBACK[key];
+    return agencyName === null ? text : text.split("{agency}").join(agencyName);
+  };
+  return {
+    action: line("action"),
+    note: line("note"),
+    previewTitle: line("preview_title"),
+    previewDescription: line("preview_description"),
+  };
+}
+
 /**
  * AA-1347: the metadata of the shared trip page, `site` = the agency (null: Adventure Asia's planner). The trip is in the
  * link's fragment, which no browser or preview robot sends to a server, so the preview is the same for every link of a
  * planner and can hold nothing of the trip or the traveller. A page's openGraph replaces the layout's whole object, so
- * the site name (and the agency's locale) are set again here. Always noindex.
+ * the site name (and the agency's locale) are set again here. Always noindex. `served` = the settings answer's wording.
  */
-export function sharedTripMetadata(site: TenantMetaSite | null) {
-  const name = site?.name ?? AA_NAME;
-  const description = site
-    ? `A trip plan day by day: see the stops on a map and contact ${name} about it.`
-    : `A trip plan built from real ${AA_NAME} tours, shared read-only: see the stops on a map, day by day.`;
+export function sharedTripMetadata(site: TenantMetaSite | null, served: unknown) {
+  const { previewTitle, previewDescription: description } = sharedTripWording(served, site?.name ?? null);
   return {
     title: "Shared trip",
     description,
     robots: { index: false, follow: false },
     openGraph: {
       ...(site ? tenantMetadata(site) : AA_SITE_METADATA).openGraph,
-      title: `Shared trip plan · ${name}`,
+      title: previewTitle,
       description,
       images: [SHARED_TRIP_IMAGE],
     },

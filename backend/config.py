@@ -338,6 +338,22 @@ SEARCH_MIN_SIMILARITY_VI = 0.30
 # links). The fallbacks when the settings cannot be read; edited on CIS Platform › Settings (TripPlanner tab).
 PLANNER_DAYS_MIN = 2
 PLANNER_DAYS_MAX = 30
+# AA-1347: the sales wording of the shared trip page: its one next step (button, explaining line) and its link preview
+# (title, description), for an agency's planner (agency_*; "{agency}" stands for its name) and Adventure Asia's own
+# (own_*). The fallback while the setting is not seeded or cannot be read; frontend/lib/brand.ts holds the same words for
+# an answer without them (backend/tests/test_aa1347_shared_trip_wording.py compares the two).
+SHARED_TRIP_WORDING = {
+    "agency_action": "Contact {agency}",
+    "agency_note": "Opens this trip in the planner, where you send it to {agency} with your contact details.",
+    "agency_preview_title": "Shared trip plan · {agency}",
+    "agency_preview_description":
+        "A trip plan day by day: see the stops on a map and contact {agency} about it.",
+    "own_action": "Send to your agency",
+    "own_note": "Opens this trip in the planner, where you can change it and pass it to your travel agency.",
+    "own_preview_title": "Shared trip plan · Adventure Asia",
+    "own_preview_description":
+        "A trip plan built from real Adventure Asia tours, shared read-only: see the stops on a map, day by day.",
+}
 # AA-1186: the planning chat, on. The fallback for Adventure Asia's own planner only: an agency's chat is off while the
 # setting cannot be read (backend/shared/plan_chat_switch.py).
 PLAN_CHAT_ENABLED = True

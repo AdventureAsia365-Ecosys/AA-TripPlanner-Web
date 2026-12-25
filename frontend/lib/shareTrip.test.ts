@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import {
   decodeShare, encodeShare, mapPoints, parseStartDate, plannerHref, sharePath, shareUrl, tripIcs, tripTitle, MAX_SHARED_STOPS,
 } from "./shareTrip.ts";
-import { SHARED_TRIP_IMAGE, sharedTripMetadata } from "./brand.ts";
+import { SHARED_TRIP_IMAGE, sharedTripMetadata, sharedTripWording } from "./brand.ts";
 import { parseIntent } from "./planIntent.ts";
 
 const A = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -110,8 +110,8 @@ test("AA-1347 the next step opens the planner with the served stops and the adde
 });
 
 test("AA-1347 the link preview names the planner, holds nothing of a trip, and the page stays noindex", () => {
-  const aa = sharedTripMetadata(null);
-  const agency = sharedTripMetadata({ name: "Quillmere Voyages", locale: "vi" });
+  const aa = sharedTripMetadata(null, undefined);
+  const agency = sharedTripMetadata({ name: "Quillmere Voyages", locale: "vi" }, undefined);
   assert.equal(aa.openGraph.title, "Shared trip plan · Adventure Asia");
   assert.equal(agency.openGraph.title, "Shared trip plan · Quillmere Voyages");
   assert.equal(agency.openGraph.siteName, "Quillmere Voyages");
@@ -126,10 +126,20 @@ test("AA-1347 the link preview names the planner, holds nothing of a trip, and t
   assert.ok(statSync(new URL(`../public${SHARED_TRIP_IMAGE.url}`, import.meta.url)).size < 300 * 1024);
 });
 
+test("AA-1347 the wording is the served setting, with the agency's name filled in and the fallback per line", () => {
+  const served = { agency_action: "Ask {agency}, {agency} replies {stops}", agency_note: " ", own_action: "Pass it on", agency_preview_title: "Trip · {agency}" };
+  const agency = sharedTripWording(served, "Quill $& Voyages");
+  assert.equal(agency.action, "Ask Quill $& Voyages, Quill $& Voyages replies {stops}", "only {agency} is filled in");
+  assert.equal(agency.note, "Opens this trip in the planner, where you send it to Quill $& Voyages with your contact details.");
+  assert.equal(sharedTripWording(served, null).action, "Pass it on");
+  assert.equal(sharedTripWording("broken", null).action, "Send to your agency");
+  assert.equal(sharedTripMetadata({ name: "Quillmere Voyages", locale: "en" }, served).openGraph.title, "Trip · Quillmere Voyages");
+});
+
 test("AA-1347 both routes take the preview from brand.ts, and the page offers one next step", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
-  assert.match(read("../app/plan/shared/page.tsx"), /sharedTripMetadata\(null\)/);
-  assert.match(read("../app/[tenant]/plan/shared/page.tsx"), /sharedTripMetadata\(agencyOf\(site\)\)/);
+  assert.match(read("../app/plan/shared/page.tsx"), /sharedTripMetadata\(null, \(await getPlannerSettings\(\)\)\.sharedTrip\)/);
+  assert.match(read("../app/[tenant]/plan/shared/page.tsx"), /sharedTripMetadata\(agencyOf\(site\), served\)/);
   const view = read("../components/SharedTripView.tsx");
   assert.equal(view.match(/<NextStep /g)?.length, 1);
   assert.equal(view.match(/size="lg"/g)?.length, 1, "one primary action; print and calendar are small tools");

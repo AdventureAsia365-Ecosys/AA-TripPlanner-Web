@@ -15,7 +15,7 @@ test("only the image build (NEXT_OUTPUT=standalone) renders on request", () => {
 });
 
 // Every route with ISR config that reads the catalog with no request API (so `next build` would prerender it).
-for (const route of ["../app/page.tsx", "../app/destinations/page.tsx", "../app/sitemap.ts"]) {
+for (const route of ["../app/page.tsx", "../app/destinations/page.tsx", "../app/sitemap.ts", "../app/plan/shared/page.tsx"]) {
   test(`${route} renders on request in the image`, () => {
     const src = read(route);
     assert.match(src, /^import \{ connection \} from "next\/server";$/m);

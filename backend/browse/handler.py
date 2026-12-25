@@ -323,13 +323,14 @@ async def _routes_answer(path: str, query: dict, pool: Any) -> dict:
     /browse/planner-settings answers that range (``{days_min, days_max}``, 60 s cache) for the pages. AA-1264: and
     ``advisor_demo`` (tripplanner.handoff.advisor_demo, the switch the hand-off Lambda obeys), so the planner's end
     action (Share on the AA demo, Send when the hand-off is live) follows the admin setting, not a build-time env.
-    AA-1186: and ``plan_chat``, the chat switch of AA's own planner (an agency's is in its tenant answer)."""
+    AA-1186: and ``plan_chat``, the chat switch of AA's own planner (an agency's is in its tenant answer).
+    AA-1347: and ``shared_trip``, the wording of the shared trip page (tripplanner.shared_trip.wording)."""
     lo, hi = days_range()
     if _PLANNER_SETTINGS_RE.match(path):
         demo = bool(settings.get(settings.ADVISOR_HANDOFF_DEMO))
         chat = await plan_chat_switch.enabled(pool, config.DEFAULT_TENANT_ID)
-        return _resp(200, {"days_min": lo, "days_max": hi, "advisor_demo": demo, "plan_chat": chat},
-                     _SETTINGS_HEADERS)
+        return _resp(200, {"days_min": lo, "days_max": hi, "advisor_demo": demo, "plan_chat": chat,
+                           "shared_trip": settings.get(settings.SHARED_TRIP_WORDING)}, _SETTINGS_HEADERS)
     country, days_raw = _one(query, "country"), _one(query, "days")
     if not country or not days_raw.isdigit() or not lo <= int(days_raw) <= hi:
         return _resp(400, {"error": f"country and days ({lo}-{hi}) required"}, _NO_STORE_HEADERS)

@@ -38,7 +38,7 @@
   - **Trip length range (AA-1223, CIS 516)**: the days a traveller can ask for are the CIS settings
     `tripplanner.planner.days_min` / `days_max` (default 2 / 30; bounds 1-7 / 14-60, so min < max). The browse Lambda
     checks `/browse/routes` against them and serves them at `GET /browse/planner-settings` (`{days_min, days_max,
-    advisor_demo, plan_chat}`, 60 s cache; AA-1186 added the plain planner's chat switch; AA-1264 added the hand-off switch, read by the planner pages through
+    advisor_demo, plan_chat, shared_trip}`, 60 s cache; AA-1347 added the shared trip page's wording; AA-1186 added the plain planner's chat switch; AA-1264 added the hand-off switch, read by the planner pages through
     `getPlannerSettings`); the pages read that on the server (`frontend/lib/catalog.ts` `getDayRange`, catalog ISR) and the home
     search, the route finder and `/plan?days=` use it (`frontend/lib/dayRange.ts`; default 2-30 when unreadable). A
     days field keeps the raw text while typing and is checked on blur / submit; a value brought inside the range
