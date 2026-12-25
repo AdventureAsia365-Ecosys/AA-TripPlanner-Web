@@ -30,7 +30,7 @@
   countries" when a country is picked). Each empty search prints one `search_no_match` line (filters, word count,
   best score; never the query text) as a content-gap signal.
   `/browse/stops?ids=<component uuid>,…` (≤ 50, AA-1041) serves the planner's stops by id with their place photo
-  (`catalog.v_tour_component` joined to `catalog.v_destination`, `cover_photo_path` as the CIS photo URL), no point,
+  (`catalog.v_tour_component` joined to `catalog.v_destination`, its finished `cover_url_*`, AA-1480), no point,
   CDN-cacheable: the trip panel's photos and icons and the share view read it. The asked ids are first resolved as in
   a saved trip (`component_ids.id_map`, AA-1428) and each stop answers under the id that was asked for, so a shared
   link made before a CIS rebuild keeps its stops, order and days. Since S307 (AA-1209) the found
