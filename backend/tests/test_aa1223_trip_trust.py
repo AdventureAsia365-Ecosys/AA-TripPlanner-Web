@@ -62,12 +62,13 @@ def test_the_range_settings_fall_back_to_the_cis_seed():
 @pytest.mark.asyncio
 async def test_planner_settings_route_and_the_route_finder_follow_the_settings(monkeypatch):
     values = {settings.PLANNER_DAYS_MIN: 3, settings.PLANNER_DAYS_MAX: 45, settings.ADVISOR_HANDOFF_DEMO: False,
-              settings.PLAN_CHAT_ENABLED: True}
+              settings.PLAN_CHAT_ENABLED: True, settings.SHARED_TRIP_WORDING: {"own_action": "Pass it on"}}
     monkeypatch.setattr(settings, "get", lambda key, tenant_id=None: values[key])
     res = await handler.route("GET", "/browse/planner-settings", {}, pool=None)
     # AA-1264: the hand-off switch travels with the range, so the planner's end action follows the admin setting.
     assert res["statusCode"] == 200 and json.loads(res["body"]) == {"days_min": 3, "days_max": 45, "advisor_demo": False,
-                                                                 "plan_chat": True}
+                                                                 "plan_chat": True,
+                                                                 "shared_trip": {"own_action": "Pass it on"}}
     assert "max-age=60" in res["headers"]["cache-control"]
     # outside the range: refused before any SQL (pool=None would fail on use)
     for days in ("2", "46", "x"):

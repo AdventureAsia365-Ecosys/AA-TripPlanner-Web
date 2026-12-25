@@ -68,7 +68,8 @@ class _Pool:
 def _row(cid, name, photo):
     return {"id": cid, "name": name, "activity": "cultural_heritage", "duration_hint": "half_day",
             "source_tour_id": "src-x", "source_day_index": 2, "destination_id": "dest-1",
-            "destination_name": "Ban Imaginaire", "country": "Laos", "precision": "point", "cover_photo_path": photo}
+            "destination_name": "Ban Imaginaire", "country": "Laos", "precision": "point", "cover_photo_path": photo,
+            "lat": 18.5, "lng": 102.5, "located_by": "geoapify", "geo_status": "ok"}
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +88,7 @@ async def test_stops_read_the_catalog_join_and_build_photo_urls():
     assert by[B]["photo_url_small"] == "https://cis.example/content/photos/p1?size=small"
     assert by[A]["photo_url"] is None and by[A]["photo_url_small"] is None  # no CIS photo: the client shows the icon
     assert by[A]["activity"] == "cultural_heritage" and by[A]["source_day_index"] == 2
-    assert not {"lat", "lng", "bbox"} & set(by[A])                          # no point: the share view draws no map
+    assert (by[A]["lat"], by[A]["lng"]) == (18.5, 102.5) and "bbox" not in by[A]   # AA-1347: the share view's map
     sql, args = pool.sql[0]
     assert sql == stops_mod.STOPS_SQL
     assert "catalog.v_tour_component" in sql and "catalog.v_destination" in sql
@@ -231,3 +232,12 @@ async def test_aa1439_an_unknown_tour_gives_no_facts_and_an_empty_answer_reads_n
     assert all(stop[k] is None for k in tour_days.FACT_KEYS)
     empty = _Pool([])
     assert await _stops(empty, A) == [] and empty.tour_reads == []
+
+
+async def test_aa1347_a_stop_carries_its_point_for_the_share_map_but_never_a_hidden_one():
+    """AA-1347: the share view draws the stops on a static map; a place CIS hides (suspect) gives no point (AA-997)."""
+    pool = _Pool([_row(A, "Morning market", None), {**_row(B, "Old town walk", None), "geo_status": "suspect"}])
+    shown, hidden = await _stops(pool, A, B)
+    assert (shown["lat"], shown["lng"], shown["located_by"]) == (18.5, 102.5, "geoapify")
+    assert (hidden["lat"], hidden["lng"], hidden["located_by"]) == (None, None, None)
+    assert hidden["name"] == "Old town walk" and "geo_status" not in shown and "geo_status" not in hidden

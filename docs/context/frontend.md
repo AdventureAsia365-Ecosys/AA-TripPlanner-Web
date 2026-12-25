@@ -197,6 +197,15 @@
   page reads the stops from `/browse/stops` (an id a CIS rebuild moved still answers, under the link's own id,
   AA-1428), prints with the browser ("Print or save as PDF") and builds an `.ics`
   from a start date the traveller picks. noindex; the tenant page resolves and brands like `/{slug}/plan`.
+  AA-1347: the page is named from the trip's days and countries (`tripTitle`; the planner keeps no trip name), draws the
+  stops on the tour pages' static map (`mapPoints`; `/browse/stops` gives the point, never of a place CIS hides), keeps
+  every block above the day list at its final size while it loads (CLS < 0.1) and offers one next step: "Contact
+  {agency}" on an agency's planner, "Send to your agency" on Adventure Asia's. It opens `/plan?shared=1#…`
+  (`plannerHref`), where `components/SharedPrefill.tsx` puts the stops on the recipient's own trip (asking first when
+  that trip has stops) and the planner's end action takes over. The link preview (`lib/brand.ts` `sharedTripMetadata`)
+  is fixed per planner: the server never sees the fragment, so it can hold nothing of the trip. The words of the next
+  step and the preview are the setting `tripplanner.shared_trip.wording` (`shared_trip` of `/browse/planner-settings`,
+  `sharedTripWording`; the code words serve until CIS seeds the key); only `{agency}` is filled in.
 - `/tours/[slug]` and `/destinations/[country]`: Server Components with ISR (30 min, the browse
   CDN TTL), JSON-LD (`TouristTrip`, `TouristDestination`), `sitemap.xml`, `robots.txt`.
 - **Tour preview before publishing (AA-1181 b):** `/preview/tours/[token]` renders a hand-made tour that is not

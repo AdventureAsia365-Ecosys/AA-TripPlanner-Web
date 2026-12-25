@@ -29,6 +29,7 @@ transaction.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -74,12 +75,32 @@ SEARCH_MIN_SIMILARITY = "tripplanner.search.min_similarity"  # AA-1200 (CIS 511)
 SEARCH_MIN_SIMILARITY_VI = "tripplanner.search.min_similarity_vi"  # AA-1200 (CIS 511): the Vietnamese planner's floor
 PLANNER_DAYS_MIN = "tripplanner.planner.days_min"  # AA-1223 (CIS 516): the shortest trip a traveller can ask for
 PLANNER_DAYS_MAX = "tripplanner.planner.days_max"  # AA-1223 (CIS 516): the longest
+SHARED_TRIP_WORDING = "tripplanner.shared_trip.wording"  # AA-1347: next step and link preview of a shared trip
 SPEND_DEV, SPEND_PROD = "dev", "prod"
+AGENCY_PLACEHOLDER = "{agency}"
+
+
+@dataclass(frozen=True)
+class Text:
+    """One line of a "texts" setting. ``agency``: a line an agency's pages show, so it may hold ``{agency}`` (nothing
+    else is ever filled in) and never names Adventure Asia (root ADR 0019 d10)."""
+
+    name: str
+    max_len: int
+    agency: bool = False
+
+
+# The lengths are layout and preview limits (a button on a 390 px phone, what chat apps show), not a business choice.
+SHARED_TRIP_TEXTS = (
+    Text("agency_action", 40, True), Text("agency_note", 200, True),
+    Text("agency_preview_title", 70, True), Text("agency_preview_description", 200, True),
+    Text("own_action", 40), Text("own_note", 200), Text("own_preview_title", 70), Text("own_preview_description", 200),
+)
 
 
 @dataclass(frozen=True)
 class Setting:
-    """One key: its type (int | float | bool), the bounds of its CIS definition and the config attribute that holds the
+    """One key: its type (int | float | bool | enum | texts), the bounds of its CIS definition and the config attribute that holds the
     fallback (the code default, equal to the CIS seed)."""
 
     key: str
@@ -89,6 +110,7 @@ class Setting:
     hi: Optional[float] = None
     tenant_scoped: bool = False
     allowed: tuple = ()                    # kind "enum": the allowed values (AA-1126)
+    texts: tuple[Text, ...] = ()           # kind "texts": the lines of the JSON object, all required (AA-1347)
 
     def fallback(self) -> Any:
         return getattr(config, self.attr)
@@ -124,7 +146,28 @@ SETTINGS: dict[str, Setting] = {s.key: s for s in (
     Setting(SEARCH_MIN_SIMILARITY_VI, "float", "SEARCH_MIN_SIMILARITY_VI", 0, 0.9),
     Setting(PLANNER_DAYS_MIN, "int", "PLANNER_DAYS_MIN", 1, 7),
     Setting(PLANNER_DAYS_MAX, "int", "PLANNER_DAYS_MAX", 14, 60),
+    Setting(SHARED_TRIP_WORDING, "texts", "SHARED_TRIP_WORDING", texts=SHARED_TRIP_TEXTS),
 )}
+
+
+def _text_problem(t: Text, value: Any) -> Optional[str]:
+    if not isinstance(value, str) or not value.strip():
+        return "empty or not a text"
+    if len(value) > t.max_len or not value.isprintable():
+        return f"not one line of at most {t.max_len} characters"
+    rest = value.replace(AGENCY_PLACEHOLDER, "") if t.agency else value
+    if "{" in rest or "}" in rest:
+        return f"a placeholder other than {AGENCY_PLACEHOLDER}" if t.agency else "a placeholder"
+    if t.agency and re.search(r"adventure\W*asia", value, re.I):
+        return "names Adventure Asia on an agency's page"
+    return None
+
+
+def _texts_problem(s: Setting, value: Any) -> Optional[str]:
+    if not isinstance(value, dict) or set(value) != {t.name for t in s.texts}:
+        return f"not an object of exactly {', '.join(t.name for t in s.texts)}"
+    found = ((t.name, _text_problem(t, value[t.name])) for t in s.texts)
+    return next((f"{name}: {why}" for name, why in found if why), None)
 
 
 def problem(s: Setting, value: Any) -> Optional[str]:
@@ -133,6 +176,8 @@ def problem(s: Setting, value: Any) -> Optional[str]:
         return None if isinstance(value, bool) else "not true or false"
     if s.kind == "enum":
         return None if isinstance(value, str) and value in s.allowed else f"not one of {', '.join(s.allowed)}"
+    if s.kind == "texts":
+        return _texts_problem(s, value)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "not a number"
     if s.kind == "int" and float(value) != int(value):
@@ -254,8 +299,8 @@ def get(key: str, tenant_id: Optional[str] = None) -> Any:
 
 
 def status() -> dict:
-    """What this container serves: the snapshot's source and every key's value, source and version (ids, numbers and
-    switches only). For the jobs Lambda op ``settings``."""
+    """What this container serves: the snapshot's source and every key's value, source and version (ids, numbers,
+    switches and page wording only). For the jobs Lambda op ``settings``."""
     out = {}
     for key in sorted(SETTINGS):
         value, source, version = resolve(key)

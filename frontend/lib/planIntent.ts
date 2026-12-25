@@ -32,6 +32,7 @@ export function parseIntent(
     tourId: tour && UUID.test(tour) ? tour : undefined,
     sourceId: source && SOURCE_ID.test(source) ? source : undefined,
     ask: one(sp.ask) === "1",
+    shared: one(sp.shared) === "1",
     dayRange,
   };
 }

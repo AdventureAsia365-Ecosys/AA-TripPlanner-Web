@@ -597,6 +597,13 @@ export const PREFILL = defineMessages(
     dayN: (n: number) => `Day ${n}`,
     error: "We couldn't load this tour's route. Try the route finder instead.",
     ok: "OK",
+    // AA-1347: a shared trip opened in the planner (components/SharedPrefill.tsx)
+    sharedConfirm: (places: number) =>
+      `Add the shared trip (${places} ${places === 1 ? "place" : "places"}) to your current trip?`,
+    sharedAdd: "Add it",
+    sharedApplied: (share: boolean) =>
+      `The shared trip is on your planner. Make it yours, then ${share ? "share it" : "send it to your agency"}.`,
+    sharedError: "We couldn't add the shared trip. Open the shared link and try again.",
   },
   {
     thisTour: "tour này",
@@ -614,6 +621,12 @@ export const PREFILL = defineMessages(
     dayN: (n: number) => `Ngày ${n}`,
     error: "Chúng tôi chưa tải được tuyến của tour này. Hãy dùng công cụ tìm tuyến.",
     ok: "OK",
+    sharedConfirm: (places: number) => `Thêm chuyến đi được chia sẻ (${places} địa điểm) vào chuyến đi hiện tại?`,
+    sharedAdd: "Thêm",
+    sharedApplied: (share: boolean) =>
+      `Chuyến đi được chia sẻ đã có trong công cụ lập kế hoạch. Hãy chỉnh theo ý bạn rồi ` +
+      (share ? "chia sẻ." : "gửi cho đại lý của bạn."),
+    sharedError: "Chúng tôi chưa thêm được chuyến đi được chia sẻ. Hãy mở lại liên kết và thử lại.",
   },
 );
 

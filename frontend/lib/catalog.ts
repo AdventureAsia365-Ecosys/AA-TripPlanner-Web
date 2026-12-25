@@ -142,10 +142,22 @@ export async function getDayRange(): Promise<DayRange> {
 // from the same answer, so the planner's end action (Share on the AA demo, Send when live) follows the admin setting;
 // the build value NEXT_PUBLIC_ADVISOR_HANDOFF is the fallback when the answer is unreadable (lib/advisorDemo.ts).
 // AA-1186: and whether Adventure Asia's own planner offers the planning chat (an agency's planner: TenantSite.plan_chat).
-export async function getPlannerSettings(): Promise<{ dayRange: DayRange; advisorDemo: boolean; planChat: boolean }> {
+// AA-1347: and the shared trip page's wording as served (`sharedTrip`; lib/brand.ts sharedTripWording reads it and holds
+// the fallback).
+export async function getPlannerSettings(): Promise<{
+  dayRange: DayRange;
+  advisorDemo: boolean;
+  planChat: boolean;
+  sharedTrip: unknown;
+}> {
   const res = await browseGet<unknown>(`/browse/planner-settings`);
   const body = res.ok ? res.data : null;
-  return { dayRange: dayRangeFrom(body), advisorDemo: advisorDemoFrom(body), planChat: plainPlanChat(body) };
+  return {
+    dayRange: dayRangeFrom(body),
+    advisorDemo: advisorDemoFrom(body),
+    planChat: plainPlanChat(body),
+    sharedTrip: (body as { shared_trip?: unknown } | null)?.shared_trip,
+  };
 }
 
 export function getCountries(): Promise<Result<{ countries: CountrySummary[] }>> {

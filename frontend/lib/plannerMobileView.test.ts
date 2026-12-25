@@ -9,6 +9,7 @@ test("a tour intent opens on the map, where the add-to-trip prompt and the error
   assert.equal(initialMobileView({ tourId: "t-1" }), "map");
   assert.equal(initialMobileView({ sourceId: "s-1" }), "map");
   assert.equal(initialMobileView({ tourId: "t-1", ask: true }), "map", "returning traveller: the confirm prompt must be visible");
+  assert.equal(initialMobileView({ shared: true }), "map", "AA-1347: the shared trip's prompt is there too");
   assert.equal(initialMobileView({}), "map");
   assert.equal(initialMobileView({ ask: true }), "trip", "a bare ask has no prompt: open on the trip");
 });
@@ -17,6 +18,7 @@ test("once the tour's route is applied the phone shows the trip by itself", () =
   assert.equal(showTripAfterPrefill({ tourId: "t-1" }), true);
   assert.equal(showTripAfterPrefill({ sourceId: "s-1" }), true);
   assert.equal(showTripAfterPrefill({ ask: true }), true);
+  assert.equal(showTripAfterPrefill({ shared: true }), true);
   assert.equal(showTripAfterPrefill({}), false);
 });
 

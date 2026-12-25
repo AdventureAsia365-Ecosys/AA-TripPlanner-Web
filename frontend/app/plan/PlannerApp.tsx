@@ -7,6 +7,7 @@ import FilterChips from "@/components/FilterChips";
 import TripPanel from "@/components/TripPanel";
 import TourListPane from "@/components/TourListPane";
 import PlanPrefill from "@/components/PlanPrefill";
+import SharedPrefill from "@/components/SharedPrefill";
 import { initialMobileView, showTripAfterPrefill, type MobileView } from "@/lib/plannerMobileView";
 import GuestResetNotice from "@/components/GuestResetNotice";
 import { TripProvider, useTrip, type PlanIntent } from "@/lib/useTrip";
@@ -211,6 +212,7 @@ function Layout({ intent, agency, planChat }: {
       {pane === "list" && <TourListPane />}
       <PaneToggle pane={pane} setPane={setPane} />
       <PlanPrefill onApplied={onPrefilled} />
+      {intent.shared && <SharedPrefill onApplied={onPrefilled} />}
     </>
   );
 

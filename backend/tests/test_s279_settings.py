@@ -51,6 +51,8 @@ SEED = {
     "tripplanner.search.min_similarity_vi": (0.30, 0, 0.9, False),  # AA-1200 (CIS 511): the Vietnamese planner's floor
     "tripplanner.planner.days_min": (2, 1, 7, False),               # AA-1223 (CIS 516): the planner's trip-length range
     "tripplanner.planner.days_max": (30, 14, 60, False),
+    # AA-1347: the wording of the shared trip page (json; the CIS seed row follows in AA-CIS-App, same default)
+    "tripplanner.shared_trip.wording": (config.SHARED_TRIP_WORDING, None, None, False),
 }
 TENANT = "7e1d0c4a-5b2f-4c3e-9a10-1096aa0a1096"
 OTHER = "7e1d0c4a-5b2f-4c3e-9a10-1096aa0a2222"
