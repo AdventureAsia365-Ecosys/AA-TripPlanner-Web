@@ -79,7 +79,8 @@ test("the terms' AI section names the writer and links the Anthropic Usage Polic
 const plain = (tsx: string) =>
   tsx
     .replace(/\{" "\}/g, " ")
-    .replace(/<[^>]+>/g, "")
+    .split(/<[^>]+>/)
+    .join("")
     .replace(/&apos;/g, "'")
     .replace(/\s+/g, " ");
 const section = (s: string, id: string) => {
