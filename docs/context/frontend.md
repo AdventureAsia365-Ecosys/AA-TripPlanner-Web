@@ -300,8 +300,8 @@
   `LegalDocument` (`ui/core`): draft banner, "In brief", contents rail from 1024 px (folded list below), 720 px text.
   An "In brief" line is a sentence of its section, word for word (`lib/legal.test.ts`). The AI cards at the top of the
   `ai` section come from `lib/aiUse.generated.json`, made from the public table of the root AI Use Register by
-  `.github/scripts/gen_legal_annex.py` (a byte copy of AA-Partner's generator); the CI job "Legal pages match the AI
-  register" fails when either copy is stale. An agency with the planning chat off does not show that card. Agents do not
+  `.github/scripts/gen_legal_annex.py` (a byte copy of AA-Partner's generator); the workflow `ai-register-sync.yml`
+  (weekly, and on a pull request that touches the copies; it gates no deploy) fails when either copy is stale. An agency with the planning chat off does not show that card. Agents do not
   change the legal wording.
 - Kit pages use `frontend/ui/` (tokens copied from the CIS kit with the same values, light +
   dark via `<html data-theme>`, localStorage `tp_theme`); the planner keeps its light `aa-*` palette.

@@ -63,6 +63,18 @@ class CheckAiUse(unittest.TestCase):
         self.assertIn("ok    ", out.getvalue())
         self.assertIn("FAIL  ", out.getvalue())
 
+    def test_no_reusable_workflow_runs_the_check(self):
+        """It compares with other repos' branches, so it must not sit in a workflow a deploy can call (ci.yml)."""
+        workflows = check.GENERATOR.parents[1] / "workflows"
+        users = [p for p in sorted(workflows.glob("*.yml")) if "check_ai_use.py" in self.commands(p)]
+        self.assertEqual([p.name for p in users], ["ai-register-sync.yml"])
+        self.assertNotIn("workflow_call", self.commands(users[0]))
+
+    @staticmethod
+    def commands(workflow: Path) -> str:
+        lines = workflow.read_text(encoding="utf-8").splitlines()
+        return "\n".join(line for line in lines if not line.lstrip().startswith(("#", '- "')))
+
 
 if __name__ == "__main__":
     unittest.main()
