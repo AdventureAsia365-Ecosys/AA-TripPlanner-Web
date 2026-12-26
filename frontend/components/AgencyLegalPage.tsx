@@ -2,15 +2,17 @@
 // agency's own domain /privacy and /terms, which proxy.ts rewrites here). The agency's bar (its trading name, its brand
 // tokens), the page's title band, a draft banner that is always visible while the text is not approved, and a readable
 // column. No Adventure Asia logo, motif, footer or contact: the agency is responsible for the trips its travellers send it.
+// AA-1346: the body is the kit LegalDocument, as on AA's pages.
 // Same section component as AA's legal pages (components/site/LegalPage.tsx LegalSection), so both read alike.
 import type { ReactNode } from "react";
 import Header from "@/components/Header";
 import PageIntro from "@/components/site/PageIntro";
-import { LegalSection } from "@/components/site/LegalSection";
-import { LEGAL_DRAFT_LABEL, LEGAL_UPDATED, LEGAL_VERSION } from "@/lib/legal";
+import { LegalAiFacts, LegalSection } from "@/components/site/LegalSection";
+import { LEGAL_DRAFT_LABEL, LEGAL_STICKY_TOP, LEGAL_UPDATED, LEGAL_VERSION } from "@/lib/legal";
 import { Icon } from "@/ui";
+import { LegalDocument, type LegalBrief } from "@/ui/core/LegalDocument";
 
-export { LegalSection };
+export { LegalAiFacts, LegalSection };
 
 export interface AgencyLegalSite {
   slug: string;
@@ -40,12 +42,15 @@ export default function AgencyLegalPage({
   site,
   title,
   intro,
+  inBrief,
   otherPage,
   children,
 }: {
   site: AgencyLegalSite;
   title: string;
   intro: ReactNode;
+  /** Sentences of the page, word for word, each with its section (lib/legal.test.ts compares them). */
+  inBrief: readonly LegalBrief[];
   otherPage: { href: string; label: string };
   children: ReactNode;
 }) {
@@ -55,7 +60,7 @@ export default function AgencyLegalPage({
       <main id="main">
         {/* AA-1224: no mountain motif, it is Adventure Asia's logo mark. */}
         <PageIntro title={title} lead={`${LEGAL_VERSION} · last updated ${LEGAL_UPDATED}`} motif={false} />
-        <div className="mx-auto max-w-3xl px-gutter pb-section pt-10">
+        <div className="mx-auto max-w-page px-gutter pb-section pt-10">
           {/* A document load, as every way into the planner (lib/plannerNav.ts). */}
           <a
             href={`/${site.slug}/plan`}
@@ -64,16 +69,24 @@ export default function AgencyLegalPage({
             <Icon name="chevron-left" className="h-4 w-4" />
             Back to the trip planner
           </a>
-          <AgencyDraftBanner agency={site.name} />
-          <div className="mt-6 text-lead text-k-body">{intro}</div>
-          {children}
-          <p className="mt-10 border-t border-k-line pt-4 text-small text-k-muted">
-            See also the{" "}
-            <a href={otherPage.href} className="font-semibold text-k-accent-deep hover:underline">
-              {otherPage.label}
-            </a>
-            .
-          </p>
+          <LegalDocument
+            size="reading"
+            stickyTop={LEGAL_STICKY_TOP}
+            notice={<AgencyDraftBanner agency={site.name} />}
+            intro={intro}
+            inBrief={inBrief}
+            footer={
+              <p className="mt-10 border-t border-k-line pt-4 text-small text-k-muted">
+                See also the{" "}
+                <a href={otherPage.href} className="font-semibold text-k-accent-deep hover:underline">
+                  {otherPage.label}
+                </a>
+                .
+              </p>
+            }
+          >
+            {children}
+          </LegalDocument>
         </div>
       </main>
     </div>

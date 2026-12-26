@@ -6,10 +6,11 @@
 // points stay [to be confirmed] for the agency. The AA-hosted demo tenant keeps AA's own page (/privacy).
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import AgencyLegalPage, { LegalSection } from "@/components/AgencyLegalPage";
+import AgencyLegalPage, { LegalAiFacts, LegalSection } from "@/components/AgencyLegalPage";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { PRIVACY_PATH, legalPaths } from "@/lib/legal";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
+import { aiUse } from "@/lib/aiUse";
 import { agencyBrandCss } from "@/lib/tenantBrand";
 
 type Props = { params: Promise<{ tenant: string }> };
@@ -36,6 +37,14 @@ export default async function TenantPrivacyPage({ params }: Props) {
         site={site}
         title="Privacy notice"
         otherPage={{ href: legal.terms, label: "Terms of use" }}
+        inBrief={[
+          { section: "who", text: `${a} offers this trip planner and is responsible for the trips you send it (the data controller).` },
+          { section: "collect", text: "You can explore tours and build a trip without giving your name or contact details." },
+          { section: "cookies", text: "No advertising or analytics cookies." },
+          { section: "share", text: "Your personal data is not sold." },
+          { section: "transfers", text: "The planner's database and servers are in the United States (Amazon Web Services)." },
+          { section: "rights", text: `You can ask ${a} to show you the data it holds about you, correct it, delete it or stop contacting you, and you can withdraw your consent at any time.` },
+        ]}
         intro={
           <p>
             This notice explains what personal data the trip planner of {a} (this website) collects, why, who receives
@@ -110,12 +119,10 @@ export default async function TenantPrivacyPage({ params }: Props) {
         </LegalSection>
 
         <LegalSection id="ai" title="5. AI features">
+          <LegalAiFacts facts={aiUse({ planChat: site.plan_chat })} />
           <p>
-            The planner uses AI models to describe your trip day by day, to match your search text to places and to
-            answer the planning chat. They are provided by Anthropic (Claude) and Amazon Web Services (Amazon Bedrock).
-            They receive the contents of your
-            trip (places, activities, days), your search text and your chat messages, never the contact details of your
-            request. {a} confirms every detail of your trip before you book.
+            The AI models receive the contents of your trip (places, activities, days), your search text and your chat
+            messages, never the contact details of your request. {a} confirms every detail of your trip before you book.
           </p>
         </LegalSection>
 

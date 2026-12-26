@@ -1,0 +1,42 @@
+name: AI Register Sync
+
+# AA-1346: the AI features on the legal pages (frontend/lib/aiUse.generated.json) equal the public table of the root AI
+# Use Register on AA-Ecosys master, and the generator equals AA-Partner's on main. Both are moving targets in other
+# repos, so this is a workflow of its own and never a job of ci.yml: deploy-lambdas.yml calls the whole ci.yml, and a
+# merge in another repo (or a failed GitHub read) must not block a Lambda deploy. Not a required check. It runs on a
+# pull request that touches the copies and every Monday, so a change made elsewhere shows up as a red run on main.
+# Script and offline tests: .github/scripts/check_ai_use.py (the tests run in ci.yml "CI script tests").
+on:
+  pull_request:
+    paths:
+      - ".github/scripts/check_ai_use.py"
+      - ".github/scripts/check_kit_provenance.py"
+      - ".github/scripts/gen_legal_annex.py"
+      - ".github/workflows/ai-register-sync.yml"
+      - "frontend/lib/aiUse.generated.json"
+  schedule:
+    - cron: "53 1 * * 1" # Mondays 01:53 UTC (08:53 in Vietnam)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-register-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ai-use:
+    name: Legal pages match the AI register
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Public repos; the token only lifts the API rate limit.
+      - name: Compare with the root AI Use Register
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/check_ai_use.py

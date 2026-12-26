@@ -1,0 +1,52 @@
+{
+ "source": {
+  "repo": "AdventureAsia365-Ecosys/AA-Ecosys",
+  "branch": "master",
+  "path": "docs/architecture/ai-use-register.md"
+ },
+ "surfaces": {
+  "tripplanner": [
+   {
+    "key": "tour-texts",
+    "title": "Tour descriptions",
+    "purpose": "Writes tour descriptions and their day-by-day itineraries from the tour's own notes, and checks them.",
+    "providers": [
+     "Anthropic (Claude)",
+     "OpenAI"
+    ],
+    "data": "The tour's own notes and texts. Nothing about you.",
+    "check": "Automated checks. A person looks at the texts those checks flag."
+   },
+   {
+    "key": "trip-narration",
+    "title": "Day-by-day description of your trip",
+    "purpose": "Writes a description of the trip you built, when you ask for it.",
+    "providers": [
+     "Anthropic (Claude), through Amazon Bedrock"
+    ],
+    "data": "The contents of your trip: places, activities and days.",
+    "check": "Nobody reads it before you see it. It is labelled as AI text."
+   },
+   {
+    "key": "planning-chat",
+    "title": "Planning chat",
+    "purpose": "Answers your questions and suggests changes to your trip. Your trip changes only when you apply a suggestion.",
+    "providers": [
+     "Anthropic (Claude), through Amazon Bedrock"
+    ],
+    "data": "Your chat messages and the contents of your trip. A filter first replaces personal details it finds, such as e-mail addresses and phone numbers, or stops the message. It may not find every detail.",
+    "check": "Automated checks of the answer. You decide whether to apply a suggestion."
+   },
+   {
+    "key": "place-search",
+    "title": "Search and suggestions",
+    "purpose": "Matches your search words and the places you picked to places you may like.",
+    "providers": [
+     "Cohere, through Amazon Bedrock"
+    ],
+    "data": "Your search words.",
+    "check": "Nobody. It only chooses and orders the results."
+   }
+  ]
+ }
+}
