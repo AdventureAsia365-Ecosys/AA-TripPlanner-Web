@@ -23,6 +23,13 @@ name: Deploy Lambdas
 # Successful and CodeSha256 = the zip this run uploaded (S3 metadata git-sha / app-version / code-sha256 written
 # below), then the read-only browse + assembly rows through the production BFF (the former inline smoke, AA-879).
 # The `result` job ("Deploy Lambdas result") is red when any job did not succeed, skipped included: read that one.
+#
+# SBOM + attestations (AA-1350): before any AWS login the `deploy` job makes one CycloneDX SBOM per zip (syft, checked
+# against the zip by .github/scripts/lambda_sbom.py) and signs GitHub artifact attestations for the exact zips it then
+# uploads: build provenance (all three) and one SBOM attestation per zip. A failure there, an outage of the
+# attestation service included, stops the deploy before any upload: the running functions keep their code, and
+# "Re-run failed jobs" ships the commit later. Check a running zip: docs/jobs-runbook.md "Check where a running
+# Lambda zip came from".
 
 on:
   workflow_dispatch:
@@ -32,8 +39,8 @@ on:
       - "backend/**"
       - ".github/workflows/deploy-lambdas.yml"
 
+# The jobs that need more (deploy, verify) ask for it themselves.
 permissions:
-  id-token: write # assume the OIDC role
   contents: read
 
 concurrency:
@@ -61,6 +68,10 @@ jobs:
     name: Build + deploy Lambda code
     needs: ci
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write # assume the OIDC role; the signing certificate of the attestations
+      attestations: write # store the attestations on this repo (AA-1350)
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -71,6 +82,65 @@ jobs:
 
       - name: Build Lambda zips
         run: bash backend/package_lambdas.sh
+
+      - name: Install syft (pinned, cached)
+        uses: ./.github/actions/release-bin
+        with:
+          tool: syft
+
+      # AA-1350: scan the zip itself, so the SBOM names its sha256. python-package-cataloger is off because it reads the
+      # backend/requirements.txt inside the zip and would list the test tools, which are not in the zip. The check
+      # fails when a package that is in the zip or in the runtime requirements is missing from the SBOM.
+      - name: SBOM per zip (syft, CycloneDX) + check
+        env:
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+          SYFT_FILE_METADATA_SELECTION: none
+        run: |
+          set -euo pipefail
+          mkdir -p dist/sbom
+          for name in browse assembly jobs; do
+            syft scan "file:dist/tripplanner/${name}.zip" --select-catalogers "-python-package-cataloger" \
+              --output "cyclonedx-json=dist/sbom/${name}.cdx.json"
+            python3 .github/scripts/lambda_sbom.py check --requirements backend/requirements.txt \
+              --zip "dist/tripplanner/${name}.zip" --sbom "dist/sbom/${name}.cdx.json"
+          done
+
+      # A convenience copy; the SBOM attestations below are the lasting record.
+      - name: Keep the SBOMs as a run artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lambda-sbom
+          path: dist/sbom/*.cdx.json
+          if-no-files-found: error
+          overwrite: true # a re-run of the job replaces it
+          retention-days: 30
+
+      # AA-1350: no step after this one writes to dist/tripplanner, so these are the bytes the upload step sends to S3.
+      - name: Attest build provenance of the zips
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/tripplanner/browse.zip
+            dist/tripplanner/assembly.zip
+            dist/tripplanner/jobs.zip
+
+      - name: Attest the SBOM of browse.zip
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/tripplanner/browse.zip
+          sbom-path: dist/sbom/browse.cdx.json
+
+      - name: Attest the SBOM of assembly.zip
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/tripplanner/assembly.zip
+          sbom-path: dist/sbom/assembly.cdx.json
+
+      - name: Attest the SBOM of jobs.zip
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/tripplanner/jobs.zip
+          sbom-path: dist/sbom/jobs.cdx.json
 
       - name: Check AWS_DEPLOY_ROLE_ARN
         env:

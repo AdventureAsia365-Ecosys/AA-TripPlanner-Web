@@ -46,6 +46,49 @@ daily tick fires at 19:30 UTC (02:30 ICT) inside a 30-minute window, so start af
 Wrong orders and what they break: code deployed before step 4 → the preflight stops the deploy (nothing updated);
 step 4 without step 3 or step 6 → the next tick fails (`UndefinedTable` or import error) and the errors alarm fires.
 
+## Check where a running Lambda zip came from
+
+Since AA-1350 `deploy-lambdas.yml` signs every zip before it uploads it: a build provenance attestation (which commit
+and workflow run built these bytes) and an SBOM attestation (CycloneDX, the Python packages inside). To check what a
+function runs now (`aa-tripplanner-dev-browse`, `-assembly` or `-jobs`; read only, needs a signed-in `gh`):
+
+1. Download the running code. The first command prints nothing; the link it holds expires after 10 minutes:
+
+   ```bash
+   URL=$(aws lambda get-function --function-name aa-tripplanner-dev-jobs --profile aa365-sso --region us-west-1 --query Code.Location --output text)
+   curl -sf -o /tmp/tp-lambda.zip "$URL"
+   ```
+
+2. Check that the file is what the function runs; both lines must be equal:
+
+   ```bash
+   openssl dgst -sha256 -binary /tmp/tp-lambda.zip | base64
+   aws lambda get-function-configuration --function-name aa-tripplanner-dev-jobs --profile aa365-sso --region us-west-1 --query CodeSha256 --output text
+   ```
+
+3. Verify the provenance, then the SBOM. Exit code 0 and "Verification succeeded" mean that the Deploy Lambdas workflow
+   of this repo built these exact bytes from `main`:
+
+   ```bash
+   gh attestation verify /tmp/tp-lambda.zip --repo AdventureAsia365-Ecosys/AA-TripPlanner-Web --signer-workflow AdventureAsia365-Ecosys/AA-TripPlanner-Web/.github/workflows/deploy-lambdas.yml --source-ref refs/heads/main
+   gh attestation verify /tmp/tp-lambda.zip --repo AdventureAsia365-Ecosys/AA-TripPlanner-Web --signer-workflow AdventureAsia365-Ecosys/AA-TripPlanner-Web/.github/workflows/deploy-lambdas.yml --source-ref refs/heads/main --predicate-type https://cyclonedx.org/bom
+   ```
+
+   The packages of the running zip:
+
+   ```bash
+   gh attestation verify /tmp/tp-lambda.zip --repo AdventureAsia365-Ecosys/AA-TripPlanner-Web --predicate-type https://cyclonedx.org/bom --format json --jq '.[0].verificationResult.statement.predicate.components[] | "\(.name) \(.version)"'
+   ```
+
+- `HTTP 404` means that no attestation exists for these bytes: a zip built before AA-1350 (a rollback to an old version
+  included), or code that did not come from the workflow. Compare the commit in the zip (`backend/GIT_SHA`) with the
+  deploy runs before you call it an incident.
+- The three zips have the same content today, so they share one digest and the SBOM check returns three attestations.
+- An attestation says who built the zip, not that it was deployed: a run that failed after signing leaves one too.
+- When the deploy job is red at an "Attest" step, nothing was uploaded or updated. Check <https://www.githubstatus.com>,
+  then use "Re-run failed jobs". There is no switch to skip the signing; for an urgent return to older code use the
+  rollback by hand (root runbook `rollback-tp-lambda.md`), which does not run this workflow.
+
 ## Read the latest jobs
 
 ```bash

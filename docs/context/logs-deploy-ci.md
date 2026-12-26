@@ -61,6 +61,11 @@
   version (written by the upload step), plus the smoke rows above. Red/green only, table in the job summary; a
   `result` job per deploy workflow is red when the deploy or verify did not succeed (Deploy Web Dev: verify and
   release may skip only while the service runs no task). A PR that adds a route or Lambda worth guarding adds a row.
+- **SBOM and provenance of the Lambda zips (AA-1350)**: before the AWS login, `deploy-lambdas.yml` makes one CycloneDX
+  SBOM per zip (syft from `release-bin`; `.github/scripts/lambda_sbom.py` fails it when it does not list exactly the
+  Python packages in the zip and every runtime pin) and signs GitHub artifact attestations (`actions/attest`: build
+  provenance and one SBOM each) for the bytes it uploads. A failed attestation stops the deploy before any upload.
+  How to verify a running zip: [jobs runbook](../jobs-runbook.md#check-where-a-running-lambda-zip-came-from).
 - **Code-health ratchets** (AA-1097; `.github/scripts/code_health.py`, limits and exemptions with reasons in
   `.github/code-health.json`): a new function over cyclomatic complexity 10 (Python: ruff C901, in "Backend (pytest)";
   TypeScript: ESLint `complexity`, in "Frontend (lint + build)") or a new source file over 800 lines (tests included;
