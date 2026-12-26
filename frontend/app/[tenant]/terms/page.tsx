@@ -5,10 +5,11 @@
 // AA-hosted demo tenant keeps AA's own page (/terms).
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import AgencyLegalPage, { LegalSection } from "@/components/AgencyLegalPage";
+import AgencyLegalPage, { LegalAiFacts, LegalSection } from "@/components/AgencyLegalPage";
 import { isAgencyPlanner } from "@/lib/leadForm";
 import { ANTHROPIC_USAGE_POLICY_URL, TERMS_PATH, legalPaths } from "@/lib/legal";
 import { isTenantSlug, resolveTenant } from "@/lib/tenantSite";
+import { aiUse } from "@/lib/aiUse";
 import { agencyBrandCss } from "@/lib/tenantBrand";
 
 type Props = { params: Promise<{ tenant: string }> };
@@ -35,6 +36,11 @@ export default async function TenantTermsPage({ params }: Props) {
         site={site}
         title="Terms of use"
         otherPage={{ href: legal.privacy, label: "Privacy notice" }}
+        inBrief={[
+          { section: "not-a-booking", text: "Nothing is reserved or paid, and no contract for travel services is made through this site." },
+          { section: "ai", text: "AI can make mistakes, so this text can contain errors." },
+          { section: "ai", text: `Prices, itineraries and visa conditions are confirmed in your official quote from ${a}.` },
+        ]}
         intro={
           <p>
             These terms apply when you use the trip planner of {a} (this website). By using it you accept them. If you do
@@ -63,13 +69,9 @@ export default async function TenantTermsPage({ params }: Props) {
         </LegalSection>
 
         <LegalSection id="ai" title="3. Use of AI">
+          <LegalAiFacts facts={aiUse({ planChat: site.plan_chat })} />
           <ul>
-            <li>
-              AI helps write some of the text on this site: tour descriptions and their day-by-day itineraries, the
-              day-by-day narration of a trip you build and the answers of the planning chat. The place search and the
-              &ldquo;You might also like&rdquo; suggestions use AI to match your words and the places you picked.
-              AI-written text is labelled as such.
-            </li>
+            <li>AI helps write some of the text on this site. AI-written text is labelled as such.</li>
             <li>
               The trip narration is written by Anthropic&apos;s Claude. When you use the site&apos;s AI features,
               the{" "}

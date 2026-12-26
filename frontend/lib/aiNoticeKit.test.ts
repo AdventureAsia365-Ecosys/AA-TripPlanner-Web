@@ -8,6 +8,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { aiUse } from "./aiUse.ts";
 import { TERMS_AI_PATH, TERMS_PATH } from "./legal.ts";
 
 const src = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
@@ -64,8 +65,10 @@ test("terms §3 'Use of AI': what AI writes, that it can be wrong, for informati
   assert.ok(m, 'terms: section id="ai" not found');
   const ai = m[0].replace(/\s+/g, " ");
   assert.match(ai, /title="3\. Use of AI"/);
+  // AA-1346: which texts AI writes comes from the AI Use Register (lib/aiUse.generated.json).
+  assert.ok(ai.includes("<LegalAiFacts facts={aiUse()} />"));
+  assert.ok(aiUse().some((f) => f.title === "Tour descriptions"));
   for (const phrase of [
-    "tour descriptions",
     "narration",
     "AI can make mistakes",
     "for information",

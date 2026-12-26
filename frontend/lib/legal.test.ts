@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { aiUse } from "./aiUse.ts";
 import {
   ANTHROPIC_USAGE_POLICY_URL,
   LEGAL_DRAFT_LABEL,
@@ -40,7 +41,7 @@ for (const page of ["app/privacy/page.tsx", "app/terms/page.tsx"]) {
 test("the legal shell always renders the draft banner", () => {
   const s = src("components/site/LegalPage.tsx");
   assert.match(s, /LEGAL_DRAFT_LABEL/);
-  assert.match(s, /<DraftBanner \/>/);
+  assert.match(s, /notice=\{<DraftBanner \/>\}/);
 });
 
 test("the site footer and the contact forms link the legal pages", () => {
@@ -71,4 +72,41 @@ test("the terms' AI section names the writer and links the Anthropic Usage Polic
   assert.match(flat, /Anthropic&apos;s Claude, through Amazon Bedrock/);
   assert.match(flat, /Adventure Asia&apos;s own account/);
   assert.match(flat, /AI-written text is labelled as such/);
+});
+
+// AA-1346: every legal page shows the generated AI features in its "ai" section, and "In brief" makes no new promise:
+// each line is a sentence of the section it links to, word for word.
+const plain = (tsx: string) =>
+  tsx
+    .replace(/\{" "\}/g, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ");
+const section = (s: string, id: string) => {
+  const start = s.indexOf(`<LegalSection id="${id}"`);
+  assert.notEqual(start, -1, `no section ${id}`);
+  return s.slice(start, s.indexOf("</LegalSection>", start));
+};
+
+for (const page of ["app/privacy/page.tsx", "app/terms/page.tsx", "app/[tenant]/privacy/page.tsx", "app/[tenant]/terms/page.tsx"]) {
+  test(`${page}: "In brief" repeats the page and the AI features are generated`, () => {
+    const s = src(page);
+    const brief = [...s.matchAll(/\{ section: "([^"]+)", text: ["`](.+)["`] \}/g)];
+    assert.ok(brief.length >= 3, "a legal page has an In brief box");
+    for (const [, id, text] of brief) {
+      const line = text.replaceAll("${a}", "{a}");
+      assert.ok(plain(section(s, id)).includes(line), `"${line}" is not in section ${id}`);
+    }
+    assert.match(section(s, "ai"), /<LegalAiFacts facts=\{aiUse\(/);
+  });
+}
+
+test("an agency's legal pages show the planning chat only when the agency has it on", () => {
+  assert.ok(aiUse().some((f) => f.key === "planning-chat"));
+  assert.ok(!aiUse({ planChat: false }).some((f) => f.key === "planning-chat"));
+  for (const page of ["privacy", "terms"]) assert.match(src(`app/[tenant]/${page}/page.tsx`), /aiUse\(\{ planChat: site\.plan_chat \}\)/);
+});
+
+test("the generated AI features never name Adventure Asia (an agency's pages show them too)", () => {
+  assert.doesNotMatch(JSON.stringify(aiUse()), /adventure asia/i);
 });

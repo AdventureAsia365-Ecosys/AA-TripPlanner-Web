@@ -109,6 +109,19 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
         run: pytest -v --tb=short --cov --cov-config=.coveragerc --cov-report=term
 
+  # AA-1346, not required: the AI features on the legal pages (frontend/lib/aiUse.generated.json) equal the public table
+  # of the root AI Use Register on master, and the generator is AA-Partner's. Public repos; the token lifts the rate limit.
+  ai-use:
+    name: Legal pages match the AI register
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with the root AI Use Register
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/check_ai_use.py
+
   # AA-1096 (S279 thresholds audit, section 5.4): "Settings Lint", the settings-lint guard as a check of its own, named
   # the same in AA-Booking and AA-Partner, so branch protection can require it by name. Tech lead rule S279: every
   # threshold, limit or cap is an admin-editable setting (CIS admin Platform › Settings, TripPlanner tab), never a code

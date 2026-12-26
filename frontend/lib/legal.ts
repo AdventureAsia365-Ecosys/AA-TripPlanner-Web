@@ -10,9 +10,10 @@ export const TERMS_AI_PATH = "/terms#ai";
 /** The banner title on every legal page while the text is not approved. */
 export const LEGAL_DRAFT_LABEL = "Draft — pending legal review";
 
-/** Draft version and date shown under the page title. */
-export const LEGAL_VERSION = "Draft v0.2";
-export const LEGAL_UPDATED = "3 November 2026";
+/** Draft version and date shown under the page title. v0.3 (AA-1346): the AI features are generated from the AI Use
+ *  Register and "In brief" repeats sentences of the text; duties, rights and open points are as in v0.2. */
+export const LEGAL_VERSION = "Draft v0.3";
+export const LEGAL_UPDATED = "26 December 2026";
 
 /**
  * AA-820 (S266): the usage policy of the provider whose model writes the site's AI text (Claude through Amazon Bedrock,
@@ -58,3 +59,6 @@ export function legalPaths(agencySlug: string | null, lang: "en" | "vi" = "en"):
     ],
   };
 }
+
+/** AA-1346: the space the sticky site header covers, for the contents rail and a jump to a section. */
+export const LEGAL_STICKY_TOP = "calc(var(--tp-header-h) + 16px)";

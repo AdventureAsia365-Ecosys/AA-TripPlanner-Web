@@ -3,8 +3,9 @@
 // marked [to be confirmed] for counsel. Not indexed while it is a draft.
 import type { Metadata } from "next";
 import Link from "next/link";
-import LegalPage, { LegalSection } from "@/components/site/LegalPage";
+import LegalPage, { LegalAiFacts, LegalSection } from "@/components/site/LegalPage";
 import { TERMS_PATH } from "@/lib/legal";
+import { aiUse } from "@/lib/aiUse";
 import { AA_COMPANY_PRIVACY_URL, AA_LEGAL_CONTACT_EMAIL } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -19,6 +20,14 @@ export default function PrivacyPage() {
     <LegalPage
       title="Privacy notice"
       otherPage={{ href: TERMS_PATH, label: "Terms of use" }}
+      inBrief={[
+        { section: "collect", text: "You can browse tours and build a trip without giving us your name or contact details." },
+        { section: "cookies", text: "We do not use advertising or analytics cookies." },
+        { section: "use", text: "Your consent covers contact about the trip you sent. We do not use it for newsletters or other marketing." },
+        { section: "share", text: "We do not sell your personal data." },
+        { section: "transfers", text: "Our database and servers are in the United States (Amazon Web Services)." },
+        { section: "rights", text: "You can ask us to show you the data we hold about you, correct it, delete it, or stop contacting you, and you can withdraw your consent at any time." },
+      ]}
       intro={
         <p>
           This notice explains what personal data the Adventure Asia Trip Planner (this website) collects, why, who
@@ -97,11 +106,10 @@ export default function PrivacyPage() {
       </LegalSection>
 
       <LegalSection id="ai" title="5. AI features">
+        <LegalAiFacts facts={aiUse()} />
         <p>
-          The planner uses AI models to write the day-by-day description of your trip and to match your search text to
-          places. These models run on Amazon Bedrock (Amazon Web Services). We send them the contents of your trip
-          (places, activities, days) and your search text, never your name or contact details. Every itinerary is
-          reviewed by an Adventure Asia advisor before you book.
+          We send the AI models the contents of your trip (places, activities, days) and your search text, never your
+          name or contact details. Every itinerary is reviewed by an Adventure Asia advisor before you book.
         </p>
       </LegalSection>
 

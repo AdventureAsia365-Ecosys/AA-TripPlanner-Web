@@ -1,15 +1,17 @@
 // AA-886 — shell of the legal pages (/privacy, /terms): kit header and footer, a draft banner that is
 // always visible while counsel has not approved the text, and a readable single column.
+// AA-1346: the body is the kit LegalDocument (draft banner, "In brief", contents, sections).
 // AA-995: opens with the Golden Hour title band (PageIntro: breadcrumb, h1, version line).
 import type { ReactNode } from "react";
 import Link from "next/link";
 import PageIntro from "@/components/site/PageIntro";
 import SiteFooter from "@/components/site/SiteFooter";
 import SiteHeader from "@/components/site/SiteHeader";
-import { LEGAL_DRAFT_LABEL, LEGAL_UPDATED, LEGAL_VERSION } from "@/lib/legal";
+import { LEGAL_DRAFT_LABEL, LEGAL_STICKY_TOP, LEGAL_UPDATED, LEGAL_VERSION } from "@/lib/legal";
 import { AA_LEGAL_CONTACT_EMAIL } from "@/lib/brand";
 import { Icon } from "@/ui";
-import { LegalSection } from "./LegalSection";
+import { LegalDocument, type LegalBrief } from "@/ui/core/LegalDocument";
+import { LegalAiFacts, LegalSection } from "./LegalSection";
 
 export function DraftBanner() {
   return (
@@ -35,16 +37,19 @@ export function DraftBanner() {
 }
 
 // AA-1115: the section component lives in ./LegalSection.tsx (an agency's legal pages use it too, without this shell).
-export { LegalSection };
+export { LegalAiFacts, LegalSection };
 
 export default function LegalPage({
   title,
   intro,
+  inBrief,
   otherPage,
   children,
 }: {
   title: string;
   intro: ReactNode;
+  /** Sentences of the page, word for word, each with its section (lib/legal.test.ts compares them). */
+  inBrief: readonly LegalBrief[];
   otherPage: { href: string; label: string };
   children: ReactNode;
 }) {
@@ -53,17 +58,25 @@ export default function LegalPage({
       <SiteHeader />
       <main id="main">
         <PageIntro title={title} crumbs={[{ href: "/", label: "Home" }]} lead={`${LEGAL_VERSION} · last updated ${LEGAL_UPDATED}`} />
-        <div className="mx-auto max-w-3xl px-gutter pb-section pt-10">
-          <DraftBanner />
-          <div className="mt-6 text-lead text-k-body">{intro}</div>
-          {children}
-          <p className="mt-10 border-t border-k-line pt-4 text-small text-k-muted">
-            See also our{" "}
-            <Link href={otherPage.href} className="font-semibold text-k-accent-deep hover:underline">
-              {otherPage.label}
-            </Link>
-            .
-          </p>
+        <div className="mx-auto max-w-page px-gutter pb-section pt-10">
+          <LegalDocument
+            size="reading"
+            stickyTop={LEGAL_STICKY_TOP}
+            notice={<DraftBanner />}
+            intro={intro}
+            inBrief={inBrief}
+            footer={
+              <p className="mt-10 border-t border-k-line pt-4 text-small text-k-muted">
+                See also our{" "}
+                <Link href={otherPage.href} className="font-semibold text-k-accent-deep hover:underline">
+                  {otherPage.label}
+                </Link>
+                .
+              </p>
+            }
+          >
+            {children}
+          </LegalDocument>
         </div>
       </main>
       <SiteFooter />

@@ -23,6 +23,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BRAND_RE = /adventure[\s\u00a0]+asia|adventure\.asia/i;
 const AA_WORD_RE = /\bAA\b/;
 const BRAND_FILE = "lib/brand.ts";
+// AA-1346: the kit's own brand file (a byte copy). The kit LegalDocument reaches it through core/tokens.ts, which takes
+// colours and sizes from it, never the words; the test below keeps it so, and scripts/check-agency-render.mjs reads the
+// built pages.
+const KIT_BRAND_FILE = "ui/core/brand.ts";
 
 // Files an agency page reaches that may use Adventure Asia's own words, and why it never shows them on an agency page.
 const AA_WORDS_ALLOWED: Record<string, string> = {
@@ -87,8 +91,14 @@ test("the /{slug} site covers the pages an agency's traveller reaches", () => {
 test("no file an agency page reaches spells Adventure Asia (lib/brand.ts only)", () => {
   const files = reached([...tenantEntries(), "app/layout.tsx", "app/global-error.tsx"]);
   assert.ok(files.has("components/TripPanel.tsx") && files.has("components/LeadForm.tsx"), "the walk reaches the planner");
-  const offenders = [...files].filter((f) => f !== BRAND_FILE && BRAND_RE.test(code(read(f))));
+  const offenders = [...files].filter((f) => f !== BRAND_FILE && f !== KIT_BRAND_FILE && BRAND_RE.test(code(read(f))));
   assert.deepEqual(offenders, [], "move the words to lib/brand.ts (brandCopy for shared components)");
+});
+
+test("an agency page takes no Adventure Asia address, link or logo from the kit's brand file", () => {
+  const files = reached([...tenantEntries(), "app/layout.tsx", "app/global-error.tsx"]);
+  const users = [...files].filter((f) => f !== KIT_BRAND_FILE && /\b(SUPPORT_EMAIL|SITE_URL|LOGO_SRC)\b/.test(code(read(f))));
+  assert.deepEqual(users, []);
 });
 
 // "AA" as a word in the copy of a file an agency page reaches ("no AA link", "on 3 AA tours") names Adventure Asia too.

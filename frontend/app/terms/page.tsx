@@ -6,8 +6,9 @@
 // row tp_compose) and links the Anthropic Usage Policy, which reaches travellers as end users of a product built on it.
 import type { Metadata } from "next";
 import Link from "next/link";
-import LegalPage, { LegalSection } from "@/components/site/LegalPage";
+import LegalPage, { LegalAiFacts, LegalSection } from "@/components/site/LegalPage";
 import { ANTHROPIC_USAGE_POLICY_URL, PRIVACY_PATH } from "@/lib/legal";
+import { aiUse } from "@/lib/aiUse";
 import { AA_LEGAL_CONTACT_EMAIL } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -22,6 +23,12 @@ export default function TermsPage() {
     <LegalPage
       title="Terms of use"
       otherPage={{ href: PRIVACY_PATH, label: "Privacy notice" }}
+      inBrief={[
+        { section: "not-a-booking", text: "Nothing is reserved or paid, and no contract for travel services is made through this site." },
+        { section: "not-a-booking", text: "Prices, availability and itineraries shown on the site are indicative and can change." },
+        { section: "ai", text: "AI can make mistakes, so this text can contain errors." },
+        { section: "ai", text: "Prices, itineraries and visa conditions are confirmed in your official quote." },
+      ]}
       intro={
         <p>
           These terms apply when you use the Adventure Asia Trip Planner (this website). By using it you accept them. If
@@ -52,13 +59,9 @@ export default function TermsPage() {
       </LegalSection>
 
       <LegalSection id="ai" title="3. Use of AI">
+        <LegalAiFacts facts={aiUse()} />
         <ul>
-          <li>
-            AI helps write some of the text on this site: tour descriptions and their day-by-day itineraries (written by
-            AI from Adventure Asia&apos;s own tour notes and checked by automated quality checks), and the day-by-day
-            narration of a trip you build. The place search and the &ldquo;You might also like&rdquo; suggestions use AI
-            to match your words and the places you picked. AI-written text is labelled as such.
-          </li>
+          <li>AI helps write some of the text on this site. AI-written text is labelled as such.</li>
           <li>
             The trip narration is written by Anthropic&apos;s Claude, through Amazon Bedrock (Amazon Web Services), on
             Adventure Asia&apos;s own account. When you use the site&apos;s AI features, the{" "}
