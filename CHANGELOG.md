@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.26.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.25.0...v0.26.0) (2026-12-26)
+
+
+### Features
+
+* an agency's planner opens on its own tours and countries ([#389](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/389)) ([961ddb7](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/961ddb77d6746df067d5fa39f80a144d5806ff4a))
+* erase markers from the TripPlanner tenant view and a Dev-only synthetic traveller seed ([#385](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/385)) ([753ee38](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/753ee38d65f8dfa613368daebd872c25db1837bb))
+* legal pages on the kit LegalDocument with the AI features of the register ([#392](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/392)) ([defff23](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/defff23b77e17351e29e52c1f0e5868d1f2bfe0b))
+* name, map, link preview and one next step on the shared trip page ([#386](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/386)) ([94e9377](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/94e9377c93a9d02dba2923a63bc76efe6163b193))
+* photo URLs come finished from the CIS catalog views, none is built on the CIS host ([#387](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/387)) ([d23c7ca](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/d23c7cad2a26bd97ba248e44361a856c5574aba6))
+* planning chat switch per agency, off for a pilot until it is turned on ([#383](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/383)) ([ca39a43](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/ca39a432d68978649ae0ba5de8107676f9b9d578))
+* SBOM and build provenance attestations for the Lambda zips ([#390](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/390)) ([33951c4](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/33951c412cf01e91f67c811404cf67979fefbe8c))
+* TripPlanner traveller erase job by traveller and by trip (DRY RUN first, plan hash, verify) ([#384](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/384)) ([12ee29e](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/12ee29e01862f8f1f03f1424134dc844e9e78470))
+
+
+### Bug Fixes
+
+* the daily pilot backup finds a pilot that never asked for an erasure ([#381](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/381)) ([1a8aa26](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/1a8aa2657e1494e6a1233d1912062a59067fdcf6))
+
 ## [0.25.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.24.0...v0.25.0) (2026-12-20)
 
 
