@@ -110,13 +110,24 @@
   draft trip, two `add_day` events; synthetic values, ids = UUIDv5 of tenant and key, so idempotent) of a tenant CIS
   marks synthetic; runs only where `ENVIRONMENT` is dev, test or local (allowlist), refused for the AA-hosted tenant, the pilot, a tenant not marked synthetic or without a
   readable marker. Ids and counts only in the result.
-- **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than 90 days
-  get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus
+- **`tp_retention_outbox_redact`** (`backend/jobs/outbox_redact.py`, DM-6.6 / DM-7.2): outbox rows older than the
+  setting `tripplanner.retention.outbox_redact_days` (default 90, AA-1475; a run never goes live on a window it could not
+  read from the settings view) get `payload` rebuilt from an allowlist (`backend/jobs/redact.py`, AA-Booking's `bk_retention_inbox_redact` rule plus
   `customer.identity`): name, email, phone, identity and custom day notes nulled, unknown keys dropped; `redacted_at`
   set; row, `idempotency_key` and `schema_version` kept, so AA-Booking's dedupe and the outbox's own `ON CONFLICT` keep
   working. DRY RUN by default; the daily run stays a DRY RUN until a manual live run of the same window succeeded, then
   runs live and HOLDs above 2x the last live run. `manual_override` + `older_than_days` counts younger rows in a DRY
   RUN anywhere; a live override needs `RETENTION_OVERRIDE_ENABLED=true` on Dev (Terraform, default off).
+- **`tp_retention_trips`** and **`tp_retention_accounts`** (AA-1475; `backend/jobs/trips_retention.py`,
+  `accounts_retention.py`, shared rules `retention.py`). Trips: unsent guest trips and guest sessions 90 days after the
+  last activity, sent guest trips and stored contacts 180, deleted. Accounts: a traveller account unused for 730 days is
+  made anonymous (`erased:<id>`) and its trips are deleted. A stored end date later than the last activity counts
+  instead. Windows and one dry-run switch per kind (default on) are settings, `tripplanner.retention.*`. The daily tick
+  only counts, always; a live run is an operator `enqueue` with the switch off and `max_rows` at most the candidates of
+  the newest DRY RUN of the same windows and scope (one DRY RUN approves one attempt). Pilot tenants are skipped.
+  A trip is protected while its hand-off row still holds its payload or while the app that holds the copy lists it in
+  `booking.v_tripplanner_trip_refs_v1` / `crm.v_tripplanner_trip_refs_v1` (one column, `trip_id`). Those views do not
+  exist yet: until their owner grants one, every trip handed to that app is kept (`protected_unverified`).
 - The outbox is still append-only for everyone else: the redaction kind is its one UPDATE (tp-021 table comment).
 - **Tenant offboarding (AA-1093, tp-030 + tp-031; contract `tenant.erasure.v1`; root plan
   `docs/audits/2026-11-13-S279-session/aa1093-plan.md`).** `tp_tenant_erase` (`backend/jobs/tenant_erase.py`) is

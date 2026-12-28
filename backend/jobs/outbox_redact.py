@@ -1,8 +1,8 @@
 """AA-861 — job kind ``tp_retention_outbox_redact``: redact the personal data of ``tripplanner.outbox`` rows older than
-90 days (data standards DM-6.6, DM-7.2; window approved in E3).
+the setting ``tripplanner.retention.outbox_redact_days`` (default 90; data standards DM-6.6, DM-7.2; AA-1475).
 
-A row whose ``created_at`` is before the cutoff (UTC midnight, 90 days before today) and that is not redacted yet gets
-its ``payload`` rebuilt from the allowlist of :mod:`backend.jobs.redact` (customer name, email, phone, identity and
+A row whose ``created_at`` is before the cutoff (UTC midnight, that many days before today) and that is not redacted
+yet gets its ``payload`` rebuilt from the allowlist of :mod:`backend.jobs.redact` (customer name, email, phone, identity and
 custom day notes nulled, every unknown key dropped) and ``redacted_at`` set (tp-021). The row, ``idempotency_key``,
 ``schema_version`` and ``aggregate_id`` stay, so AA-Booking's dedupe (``booking.inbox_events`` keyed by
 ``idempotency_key``) and the outbox's own ``ON CONFLICT (idempotency_key)`` keep working. Nothing is deleted, so
@@ -19,7 +19,9 @@ Payload: ``{"trigger": "schedule" | "manual" | "manual_override", "dry_run": boo
   RUN, destructive-ops.md); then live, unless the candidates exceed 2x the last live run's count (floor
   :data:`GROWTH_FLOOR_ROWS`): then HELD, nothing written, an ``outbox_redact_held`` log line and the scheduled
   invocation reports failure (the jobs Lambda Errors alarm).
-- manual_override -> a cutoff of ``older_than_days`` days (whole UTC days) in place of the 90-day window, to prove
+- The window must come from the settings view (AA-1475): while it cannot be read, a manual live run is refused and the
+  scheduled run only counts, so a longer window an administrator set is never cut back to the code default.
+- manual_override -> a cutoff of ``older_than_days`` days (whole UTC days) in place of the window, to prove
   the counts and the redaction on Dev before the first rows reach 90 days (first Dev rows: ~01/2027). A DRY RUN
   override is allowed anywhere (it writes nothing; ``older_than_days`` >= 1). A live override fails closed
   (:func:`override_gate`): only when the raw process environment has ``ENVIRONMENT`` in
@@ -53,13 +55,11 @@ from typing import Any, Optional
 from backend.jobs import redact
 from backend.jobs.queue import Job
 from backend.jobs.runner import JobFailed, PermanentError
-from backend.shared import observability, tenant
+from backend.shared import observability, settings, tenant
 
 KIND = "tp_retention_outbox_redact"
 TABLE = "tripplanner.outbox"
 PART = "payload_pii"
-WINDOW_DAYS = 90
-WINDOWS = {PART: WINDOW_DAYS}
 
 RUN_MAX_ROWS = 50_000
 BATCH_SIZE_MAX = 1_000
@@ -158,6 +158,11 @@ def cutoff_for(today: date, days: int) -> datetime:
     return datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
 
 
+def windows() -> dict[str, int]:
+    """The window in force (setting, else its code default)."""
+    return {PART: settings.get(settings.RETENTION_OUTBOX_REDACT_DAYS)}
+
+
 def decide_mode(payload: dict[str, Any], candidates: int, prev_live: Optional[dict[str, Any]]) -> tuple[str, int, str]:
     """-> (mode, limit_rows, reason); mode is 'dry_run', 'live' or 'held'. Pure."""
     trigger = payload.get("trigger", "manual")
@@ -174,7 +179,7 @@ def decide_mode(payload: dict[str, Any], candidates: int, prev_live: Optional[di
         return "live", min(max_rows, RUN_MAX_ROWS), "manual live run, approved max_rows"
     if prev_live is None:
         return "dry_run", 0, "no approved live run of this kind yet (first run is a DRY RUN)"
-    if (prev_live.get("windows") or {}) != WINDOWS:
+    if (prev_live.get("windows") or {}) != windows():
         return "dry_run", 0, "window changed since the last live run (DRY RUN again)"
     prev = int(prev_live.get("affected_total") or 0)
     allowed = max(GROWTH_FACTOR * prev, GROWTH_FLOOR_ROWS)
@@ -337,11 +342,17 @@ async def _run_locked(conn: Any, job: Job, payload: dict[str, Any], environ: Env
     except OverrideRefused as exc:
         raise PermanentError(str(exc)) from None
     today = await conn.fetchval(TODAY_SQL)
-    policy_cut = cutoff_for(today, WINDOW_DAYS)
+    window = windows()
+    policy_cut = cutoff_for(today, window[PART])
     cut = cutoff_for(today, days) if days is not None else policy_cut
-    part = await count(conn, cut, days if days is not None else WINDOW_DAYS)
+    part = await count(conn, cut, days if days is not None else window[PART])
     prev = await last_live(conn)
     mode, limit_rows, reason = decide_mode(payload, part.candidates, prev)
+    # AA-1475: an administrator may have set a longer window than the code default a failed read falls back on.
+    if mode in ("live", "held") and days is None and not settings.readable(settings.RETENTION_OUTBOX_REDACT_DAYS):
+        if trigger != "schedule":
+            raise PermanentError("settings_unreadable: a live run needs the window from the settings view")
+        mode, limit_rows, reason = "dry_run", 0, "the window could not be read from the settings view (DRY RUN)"
     result: dict[str, Any] = {
         "kind": KIND,
         "table": TABLE,
@@ -349,7 +360,7 @@ async def _run_locked(conn: Any, job: Job, payload: dict[str, Any], environ: Env
         "mode": mode,
         "reason": reason,
         "trigger": trigger,
-        "windows": WINDOWS,
+        "windows": window,
         "cutoff": cut.isoformat(),
         "candidates_total": part.candidates,
         "candidates_with_contact": part.candidates_with_contact,

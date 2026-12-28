@@ -177,6 +177,17 @@ def lead_hold_days(raw: Optional[str]) -> int:
 
 
 LEAD_HOLD_DAYS = LEAD_HOLD_DAYS_MAX
+
+# --- Retention windows in days and the dry-run switches (AA-1475; settings tripplanner.retention.*) ---
+# Fallbacks of the settings view, equal to the CIS seed. They only ever count: a run that changes rows needs the values
+# read from the view (backend/jobs/retention.py, backend/jobs/outbox_redact.py).
+RETENTION_GUEST_TRIP_DAYS = 90
+RETENTION_SENT_TRIP_DAYS = 180
+RETENTION_INACTIVE_ACCOUNT_DAYS = 730
+RETENTION_OUTBOX_REDACT_DAYS = 90
+RETENTION_TRIPS_DRY_RUN = True
+RETENTION_ACCOUNTS_DRY_RUN = True
+
 # How many leads one tenant may receive in 24 hours (a script on a tenant's public planner could otherwise store
 # traveller contacts and flood the agency's inbox or CRM without limit). Past it, a send is refused before anything is
 # stored (429 lead_cap_reached).

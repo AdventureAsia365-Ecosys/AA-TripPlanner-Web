@@ -235,9 +235,13 @@ async def test_jobs_lambda_logs_the_system_context_and_binds_nothing(monkeypatch
     async def recent(c, kinds):
         return []
 
+    async def status(c):
+        return []
+
     monkeypatch.setattr(jobs_handler.queue, "recent", recent)
+    monkeypatch.setattr(jobs_handler.retention, "status", status)
     out = await jobs_handler.serve({"op": "status"}, pool=Pool(), worker="w", time_left=lambda: 600.0)
-    assert out == {"op": "status", "jobs": []}
+    assert out == {"op": "status", "jobs": [], "retention": []}
     assert conn.statements == []  # no set_config: the unset-GUC branch of the tp-025 policy
     ctx = [ln for ln in _lines(capsys) if ln["evt"] == "tenant_context"]
     assert ctx == [{"evt": "tenant_context", "tenant_id": None, "source": "system", "op": "status"}]
