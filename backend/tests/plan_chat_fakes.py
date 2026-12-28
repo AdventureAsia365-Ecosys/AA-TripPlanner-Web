@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from backend.assembly import chat_tools
-from backend.browse import tenant_tours
+from backend.browse import tenant_site, tenant_tours
 from backend.shared import monthly_spend
 
 
@@ -49,6 +49,8 @@ COUNTRIES = [
 ]
 OFFERED = [{"country": c["country"], "tours": c["tour_count"], "min_days": c["min_days"],
             "max_days": c["max_days"]} for c in COUNTRIES]
+
+AGENCY_NAME = "Quillmere Voyages"
 
 ROUTE_DAYS = {
     "Norland": [(1, "Port Selby", _cid(1)), (2, "Mistral Bay", _cid(2)), (3, "Ember Hills", _cid(4))],
@@ -95,6 +97,8 @@ class CatalogConn:
     def __init__(self, agency_tours: Any = None) -> None:
         self.agency_tours = AGENCY_TOURS if agency_tours is None else agency_tours
         self.scope_error: Any = None
+        self.agency_name: Any = AGENCY_NAME
+        self.name_error: Any = None
         self.find_error: Any = None
         self.month: dict[tuple[str, str], tuple[float, int]] = {}
         self.month_unreadable = False
@@ -142,6 +146,14 @@ class CatalogConn:
             return [{"scope": s, "cost_usd": self.month[(stage, s)][0], "calls": self.month[(stage, s)][1]}
                     for s in scopes if (stage, s) in self.month]
         raise AssertionError(f"unexpected fetch: {query[:80]}")
+
+    async def fetchrow(self, query: str, *args: Any) -> Any:
+        self.sql.append(query)
+        if query == tenant_site.NAME_SQL:
+            if self.name_error:
+                raise self.name_error
+            return {"name": self.agency_name}
+        raise AssertionError(f"unexpected fetchrow: {query[:80]}")
 
     async def execute(self, query: str, *args: Any) -> str:
         self.sql.append(query)

@@ -31,6 +31,20 @@
         "_build_user"
       ],
       "prompt_sha256": "dda4e67fba2ed3cbca3c66ead18a5a231339519e4c9752cc9cf84a8e7f7e412a"
+    },
+    {
+      "stage": "tp_plan_chat",
+      "version": "v3",
+      "source_path": "backend/assembly/plan_chat.py",
+      "symbols": [
+        "_SYSTEM",
+        "_AGENCY_WORDS",
+        "_AGENCY_NAMED",
+        "_AGENCY_UNNAMED",
+        "_system",
+        "_build_user"
+      ],
+      "prompt_sha256": "23e88e80179dff74b63378eb76cebb27267178af92863692abc5cbba95cef0bc"
     }
   ]
 }

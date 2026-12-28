@@ -21,8 +21,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from backend.assembly import leads
 from backend.browse import routes as routes_mod
-from backend.browse import tenant_tours
+from backend.browse import tenant_site, tenant_tours
 from backend.shared import tenant, tenant_budget
 
 TOOL_NAMES = ("route_options", "find_tours", "tour_route", "find_experiences")
@@ -97,15 +98,34 @@ class ToolError(ValueError):
 @dataclass(frozen=True)
 class AgencyScope:
     """The tours one agency sells (AA-1485): ``tours`` is ``tenant_tours.served_scope``, by source id. Where a scope is
-    optional, None means AA's own planner (nothing is narrowed)."""
+    optional, None means AA's own planner (nothing is narrowed). ``name``: the agency's name as prompt data
+    (:func:`seller_name`), "" when there is none to use."""
 
     tenant_id: str
     tours: dict[str, dict]
+    name: str = ""
+
+
+_TAG_RE = re.compile(r"<[^<>]*>")
+_MARKUP_RE = re.compile(r"[<>{}\[\]`*_#|~\\\"“”„«»]")
+# Adventure Asia by any spelling.
+AA_NAME_RE = re.compile(r"adventures?[\W_]*asia", re.IGNORECASE)
+
+
+def seller_name(raw: Any) -> str:
+    """An agency's name made safe for the system prompt (AA-1485; the agency writes it): one line, no control or
+    invisible characters, no markup, no double quote (the prompt quotes it), capped like the sender name of its lead
+    e-mails (``leads.sender_display_name``). "" when nothing is left or it names Adventure Asia."""
+    if not isinstance(raw, str):
+        return ""
+    visible = "".join(ch for ch in raw if unicodedata.category(ch) != "Cf")
+    name = leads.sender_display_name(_MARKUP_RE.sub(" ", _TAG_RE.sub(" ", visible)))
+    return "" if AA_NAME_RE.search(name) or not any(ch.isalnum() for ch in name) else name
 
 
 async def agency_scope(conn: Any) -> Optional[AgencyScope]:
     """The scope of the request's tenant; None on AA's own planner. A read that fails is an empty scope: the chat then
-    offers nothing, never AA's catalogue."""
+    offers nothing, never AA's catalogue. A name that cannot be read is "": the chat then uses neutral words."""
     tid = tenant.current_id()
     if tenant_budget.exempt(tid):
         return None
@@ -113,7 +133,7 @@ async def agency_scope(conn: Any) -> Optional[AgencyScope]:
         tours = await tenant_tours.served_scope({"tenant_id": tid}, pool=conn)
     except tenant_tours.TenantToursUnavailable:
         tours = {}
-    return AgencyScope(tid, tours or {})
+    return AgencyScope(tid, tours or {}, seller_name(await tenant_site.display_name(tid, pool=conn)))
 
 
 @dataclass

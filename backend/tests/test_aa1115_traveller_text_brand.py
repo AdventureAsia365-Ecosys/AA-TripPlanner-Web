@@ -15,7 +15,7 @@ import ast
 import re
 from pathlib import Path
 
-from backend.assembly import plan_chat
+from backend.assembly import chat_pii, plan_chat
 
 BACKEND = Path(__file__).resolve().parents[1]
 PACKAGES = ("assembly", "browse")
@@ -27,11 +27,11 @@ ALLOWED = {
     ("assembly/agent.py", "You are an Adventure Asia trip narrator"):
         "the tp_compose / renarrate model prompt, never shown; changing it moves the prompt hash (follow-up)",
     ("assembly/plan_chat.py", "You are the trip planning assistant of Adventure Asia"):
-        "the planning chat's system prompt, never shown; changing it moves the prompt (follow-up)",
-    ("assembly/plan_chat.py", "Countries Adventure Asia sells tours in"):
-        "the planning chat's user prompt line, never shown (same follow-up as the system prompt)",
+        "the chat's system prompt on AA's own planner; an agency's is rewritten without the name (_system, AA-1485)",
     ("assembly/plan_chat.py", "Adventure Asia"):
-        "_OWN_PHRASES: a name a model reply may use without a catalog row (grounding check), not a text we send",
+        "prompt words of AA's own planner, the words _system replaces, and the name a reply there may use",
+    ("assembly/plan_chat.py", "(?<![\\w-])AA(?![\\w-])"):
+        "the pattern that refuses the name in a reply on an agency's planner (AA-1485)",
     ("assembly/plan_chat.py", "adventure asia aa ai"):
         "the grounding check's lower-case word list, not a text we send",
     ("assembly/handler.py", "This planner is a demo: Adventure Asia works with travel agencies"):
@@ -90,7 +90,7 @@ def test_the_chat_server_replies_name_no_brand():
                plan_chat.fallback_reply(OFFERED, with_proposal=False),
                plan_chat.fallback_reply(OFFERED, with_proposal=False, failed=True),
                plan_chat.fallback_reply([], with_proposal=False),
-               plan_chat.SERVER_PROPOSAL_NOTE]
+               plan_chat.SERVER_PROPOSAL_NOTE, chat_pii.REFUSAL_REPLY]
     for reply in replies:
         assert not BRAND_RE.search(reply), reply
         assert not AA_WORD_RE.search(reply), reply

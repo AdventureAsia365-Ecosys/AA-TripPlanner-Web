@@ -37,6 +37,8 @@ TENANT_SQL = (f"SELECT tenant_id, slug, name, kind, in_service, served, tp_launc
 # AA-1090: the same columns for a request Host (CIS 429 custom_domains; a host is unique across tenants in CIS).
 HOST_SQL = (f"SELECT tenant_id, slug, name, kind, in_service, served, tp_launcher, tp_branding, theme, locale "
             f"FROM {VIEW} WHERE $1 = ANY (custom_domains)")
+# AA-1485: the name shape() answers, by tenant id (a planner request carries the id, not the name).
+NAME_SQL = f"SELECT name FROM {VIEW} WHERE tenant_id = $1::uuid"  # noqa: S608 — a constant view name
 # A lower-case host name (CIS 428 tenant_tripplanner_domain_domain_chk), at most 253 characters.
 HOST_RE = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -96,6 +98,17 @@ async def lookup(slug: str, *, pool: Any) -> Optional[dict]:
     if row is None or not row["served"] or not row["in_service"]:
         return None
     return shape(row)
+
+
+async def display_name(tenant_id: str, *, pool: Any) -> Optional[str]:
+    """The public name of a tenant's site, as its pages show it; None when there is no row or the read fails (the caller
+    then uses neutral words). Never raises."""
+    try:
+        row = await pool.fetchrow(NAME_SQL, tenant_id)
+    except Exception as exc:  # noqa: BLE001 — only the type is logged, never str(exc) (asyncpg echoes values)
+        print(json.dumps({"evt": "tenant_name_unreadable", "error": type(exc).__name__}))
+        return None
+    return row["name"] if row is not None else None
 
 
 def normalise_host(host: str) -> str:

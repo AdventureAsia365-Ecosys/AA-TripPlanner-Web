@@ -47,7 +47,8 @@
   - `tp_plan_chat` (AA-1041 slice 2): the planning chat, `POST /trip/{id}/chat` (see "Planning chat" below). Until
     AA-CIS-App seeds a route row for it, it runs on the `tp_compose` route's models, logged under its own stage
     (`llm_gateway.load_route(..., borrow_from="tp_compose")`: only a view that answers with no row borrows; an
-    unreadable view still pauses AI). Prompt `_SYSTEM` / `_build_user` in `backend/assembly/plan_chat.py`;
+    unreadable view still pauses AI). Prompt `_SYSTEM` / `_system` (an agency's
+    wording) / `_build_user` in `backend/assembly/plan_chat.py`, version v3 in `prompt_versions.json`;
   - `tp_search_embed`: browse free-text search, one Cohere Embed v4 call per distinct query (acc2
     first; on an acc2 throttle the route falls through to the satellite row `cohere-embed-v4-acc3`
     — same model and 1536-d, AA-862).
@@ -137,7 +138,10 @@
   resolved once to its scope (`chat_tools.agency_scope` over `tenant_tours.served_scope`): the offered countries, the
   routes and the tours are those the agency sells, under its own titles, and experiences are those in the countries it
   sells. No tour, or a scope that cannot be read, gives empty lists, never AA's tours; AA's own planner and the
-  AA-hosted demo tenant are not narrowed. The chat writes
+  AA-hosted demo tenant are not narrowed. There the chat also speaks for the agency: the prompt carries the agency's
+  public name once, in quotes (`tenant_site.display_name`, cleaned and capped by `chat_tools.seller_name`; no usable
+  name = "this travel agency"), the grounding check accepts that whole name, and a reply that names Adventure Asia
+  becomes the server sentence with no second call. AA's own planner sends the same prompt bytes as before. The chat writes
   no trip state: "Apply to my trip" runs `remove` + `apply-route`. Money gates before every model call: the chat's
   month caps (tp-029 `tripplanner.ai_spend_month`, `TP_PLAN_CHAT_MONTHLY_CAP_USD` for the app and
   `TP_PLAN_CHAT_TENANT_MONTHLY_CAP_USD` per tenant, 2 USD each by default), then `budget_status` (daily app caps, the
