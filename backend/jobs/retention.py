@@ -155,7 +155,8 @@ async def check_live(conn: Any, kind: str, job: Job, payload: dict[str, Any]) ->
 async def tenants(conn: Any, payload: dict[str, Any], tenant_ids: list[str]) -> tuple[list[str], Optional[list[str]]]:
     """(pilot tenants, never touched; the synthetic tenants when the run is limited to them, else None)."""
     sources, pilots = await tenant_target.pilot_tenants(conn)
-    if sources is None and is_live(payload):
+    # The erasure feed holds a row per request, not per tenant: alone it cannot name an ordinary pilot.
+    if is_live(payload) and not {tenant_target.ACCOUNT_VIEW, tenant_target.SLUG_VIEW} & set(sources or ()):
         raise PermanentError("tenant_markers_unknown: CIS does not say which tenants are pilots")
     if not payload["synthetic_only"]:
         return pilots, None

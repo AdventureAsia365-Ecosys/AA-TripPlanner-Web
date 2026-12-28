@@ -119,7 +119,7 @@ mode, candidates and affected count of its last run (counts only).
    ```
 
 2. **Approval:** the tech lead reads `candidates_total` / `candidates_with_contact` and approves a `max_rows`.
-3. **Live run** with the approved count (90-day window):
+3. **Live run** with the approved count (window: the setting `tripplanner.retention.outbox_redact_days`, default 90):
 
    ```bash
    aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":false,"max_rows":N}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
@@ -128,6 +128,7 @@ mode, candidates and affected count of its last run (counts only).
    `result.remaining_with_contact` must be 0 when `max_rows` covered every candidate.
 4. **Independent verification** (a new connection; DB Migrate `mode=run-script`, since the `tripplanner` schema is
    not readable from the CIS container): rows older than the cutoff that still hold contact data must be 0.
+   Put the `windows.payload_pii` value of the run's result in place of `90` when the setting differs.
 
    ```sql
    SELECT count(*) FROM tripplanner.outbox o WHERE o.created_at < date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '90 days' AND (o.payload -> 'customer' ->> 'name' IS NOT NULL OR o.payload -> 'customer' ->> 'email' IS NOT NULL OR o.payload -> 'customer' ->> 'phone' IS NOT NULL OR coalesce(o.payload -> 'customer' -> 'identity', 'null'::jsonb) <> 'null'::jsonb);

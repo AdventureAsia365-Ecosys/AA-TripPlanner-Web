@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from backend.jobs import accounts_retention, handler, outbox_redact, retention, trips_retention
+from backend.jobs import accounts_retention, handler, outbox_redact, retention, tenant_target, trips_retention
 from backend.jobs.queue import Job
 from backend.jobs.runner import PermanentError
 from backend.shared import settings
@@ -96,3 +96,20 @@ async def test_the_outbox_never_goes_live_on_a_window_it_could_not_read():
     assert result["mode"] == "dry_run" and "could not be read" in result["reason"]
     with pytest.raises(PermanentError, match="settings_unreadable"):
         await outbox_redact._run_locked(_Outbox(), job, {"dry_run": False, "max_rows": 3}, {})
+
+
+@pytest.mark.parametrize("sources, refused", [
+    (None, True), ([tenant_target.FEED_VIEW], True),
+    ([tenant_target.SLUG_VIEW], False), ([tenant_target.FEED_VIEW, tenant_target.ACCOUNT_VIEW], False),
+])
+async def test_a_live_run_needs_a_view_that_names_every_pilot(sources, refused, monkeypatch):
+    async def pilots(_conn):
+        return sources, ["p"]
+    monkeypatch.setattr(tenant_target, "pilot_tenants", pilots)
+    live = {"trigger": "manual", "dry_run": False, "synthetic_only": False, "max_rows": 1}
+    assert await retention.tenants(None, {**live, "dry_run": True}, []) == (["p"], None)       # a count is always fine
+    if refused:
+        with pytest.raises(PermanentError, match="tenant_markers_unknown"):
+            await retention.tenants(None, live, [])
+    else:
+        assert await retention.tenants(None, live, []) == (["p"], None)
