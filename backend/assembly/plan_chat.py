@@ -541,9 +541,10 @@ def fallback_reply(offered: list[dict], *, with_proposal: bool, failed: bool = F
 async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: list[dict], offered: list[dict],
                    generate: Generate, before_call: Optional[BeforeCall] = None,
                    scope: Optional[chat_tools.AgencyScope] = None) -> TurnResult:
-    """One chat turn (see the module docstring). ``scope``: the agency whose tours the tools keep to (AA-1485). Model errors propagate to the handler (it degrades); a tool error
-    goes back to the model as the tool's result. A message the personal-data screen refuses ends here, before any
-    model call (AA-1186; the HTTP route already refused it in :func:`request_check`)."""
+    """One chat turn (see the module docstring). ``scope``: the agency whose tours the tools keep to (AA-1485).
+    Model errors propagate to the handler (it degrades); a tool error goes back to the model as the tool's result. A
+    message the personal-data screen refuses ends here, before any model call (AA-1186; the HTTP route already refused
+    it in :func:`request_check`)."""
     screened = chat_pii.screen(message)
     if screened.refused:
         return refused_turn(screened)
