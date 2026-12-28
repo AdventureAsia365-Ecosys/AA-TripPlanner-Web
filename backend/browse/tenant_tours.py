@@ -79,6 +79,23 @@ SCOPE_SQL = f"""
 """
 
 
+# AA-1485: the find_tours read of the planning chat on an agency's planner: the agency's tours whose own title or
+# summary holds every search word. $3 = words already reduced to letters and digits (chat_tools.search_words). The
+# order is the one of the AA read (chat_tools.FIND_TOURS_SQL).
+FIND_SQL = f"""
+    SELECT t.tour_id::text AS tour_id, t.title, t.country, t.duration_days
+    FROM {VIEW} t
+    WHERE t.tenant_id = $1::uuid
+      AND ($2::text IS NULL OR lower(t.country) = lower($2::text))
+      AND (cardinality(coalesce($3::text[], '{{}}')) = 0 OR (
+            SELECT bool_and((t.title || ' ' || coalesce(t.summary, '')) ILIKE '%' || w || '%')
+            FROM unnest($3::text[]) AS w))
+      AND ($4::int IS NULL OR t.duration_days <= $4::int)
+    ORDER BY t.duration_days NULLS LAST, t.title
+    LIMIT $5::int
+"""
+
+
 # AA-1343: the countries of the tours an agency sells, lower-cased: the only countries its planner's map shows.
 SOLD_COUNTRIES_SQL = f"""
     SELECT DISTINCT lower(t.country) AS country
@@ -179,6 +196,13 @@ async def served_scope(site: dict, *, pool: Any) -> Optional[dict[str, dict]]:
     rows = await _fetch(pool, SCOPE_SQL, site["tenant_id"]) or []
     return {r["source_id"]: {"title": r["title"], "country": r["country"], "duration_days": r["duration_days"]}
             for r in rows}
+
+
+async def find_tours(tenant_id: str, *, country: Optional[str], words: Optional[list[str]], max_days: Optional[int],
+                     limit: int, pool: Any) -> list:
+    """AA-1485: the agency's tours (tour_id, its own title, country, duration_days) that match, for the planning chat;
+    none when the view is absent. A read error raises TenantToursUnavailable."""
+    return await _fetch(pool, FIND_SQL, tenant_id, country, words, max_days, limit) or []
 
 
 async def sold_countries(site: dict, *, pool: Any) -> Optional[tuple[str, ...]]:

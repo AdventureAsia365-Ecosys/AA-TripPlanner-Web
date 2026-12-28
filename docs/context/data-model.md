@@ -324,8 +324,9 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   agency that sells no tour gets no proposal and its planner hides the finder; an unknown slug is 404, a read that
   cannot answer 503, never the unscoped AA list. AA's planner and the AA-hosted demo tenant are not narrowed. Every
   country carries `tour_count` (live catalogue tours, or the agency's), and "Heading to" lists only countries with a
-  tour; on AA's planner the map's country filter keeps every country with experiences. The trip's coverage and the
-  planning chat's own searches still read AA's graph (the per-tenant graph of ADR 0019 S278 is later).
+  tour; on AA's planner the map's country filter keeps every country with experiences. The trip's coverage still
+  reads AA's graph (the per-tenant graph of ADR 0019 S278 is later). The planning chat keeps to the same scope
+  (AA-1485, [ai-bedrock.md](ai-bedrock.md), "Planning chat").
 - **The countries of an agency's planner (AA-1343).** On `/{slug}/plan` the country list, the map tiles, the country
   view and free-text search hold only the countries of the agency's own published tours
   (`tenant_tours.sold_countries_of`, `lower(country) = ANY(...)` in the SQL; `tenant=<slug>` on `GET /browse/tiles/...`,

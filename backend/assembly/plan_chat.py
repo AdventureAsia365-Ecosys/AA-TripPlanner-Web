@@ -539,18 +539,22 @@ def fallback_reply(offered: list[dict], *, with_proposal: bool, failed: bool = F
 
 
 async def run_turn(conn: Any, *, message: str, history: list[dict], itinerary: list[dict], offered: list[dict],
-                   generate: Generate, before_call: Optional[BeforeCall] = None) -> TurnResult:
-    """One chat turn (see the module docstring). Model errors propagate to the handler (it degrades); a tool error
-    goes back to the model as the tool's result. A message the personal-data screen refuses ends here, before any
-    model call (AA-1186; the HTTP route already refused it in :func:`request_check`)."""
+                   generate: Generate, before_call: Optional[BeforeCall] = None,
+                   scope: Optional[chat_tools.AgencyScope] = None) -> TurnResult:
+    """One chat turn (see the module docstring). ``scope``: the agency whose tours the tools keep to (AA-1485).
+    Model errors propagate to the handler (it degrades); a tool error goes back to the model as the tool's result. A
+    message the personal-data screen refuses ends here, before any model call (AA-1186; the HTTP route already refused
+    it in :func:`request_check`)."""
     screened = chat_pii.screen(message)
     if screened.refused:
         return refused_turn(screened)
-    return await _run_steps(conn, screened, rescreen_history(history), itinerary, offered, generate, before_call)
+    return await _run_steps(conn, screened, rescreen_history(history), itinerary, offered, generate, before_call,
+                            scope)
 
 
 async def _run_steps(conn: Any, screened: chat_pii.Screen, history: list[dict], itinerary: list[dict],
-                     offered: list[dict], generate: Generate, before_call: Optional[BeforeCall]) -> TurnResult:
+                     offered: list[dict], generate: Generate, before_call: Optional[BeforeCall],
+                     scope: Optional[chat_tools.AgencyScope]) -> TurnResult:
     refs = chat_tools.Refs()
     refs.vocabulary.extend(c["country"] for c in offered)
     trip = trip_refs(itinerary, refs)
@@ -583,7 +587,7 @@ async def _run_steps(conn: Any, screened: chat_pii.Screen, history: list[dict], 
             name = str(obj.get("tool"))[:40]
             result.tools.append(name if name in chat_tools.TOOL_NAMES else "unknown")
             try:
-                out = await chat_tools.run(conn, name, obj.get("args") or {}, refs, offered)
+                out = await chat_tools.run(conn, name, obj.get("args") or {}, refs, offered, scope)
             except chat_tools.ToolError as e:
                 out = {"error": str(e)}
             steps.append({"call": {"tool": name, "args": obj.get("args")}, "result": out})

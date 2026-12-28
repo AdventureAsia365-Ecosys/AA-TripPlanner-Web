@@ -40,8 +40,7 @@ from typing import Any, Optional
 
 from backend import config
 from backend.assembly import agent as agent_mod
-from backend.assembly import chat_tools
-from backend.assembly import plan_chat
+from backend.assembly import chat_tools, plan_chat
 from backend.assembly import events as events_mod
 from backend.assembly import grounding as grounding_mod
 from backend.assembly import guest_session
@@ -618,7 +617,8 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
         return _chat_paused(trip_id, stop)
 
     itinerary = await events_mod.current_itinerary(conn, trip_id)
-    offered = await chat_tools.countries(conn)
+    scope = await chat_tools.agency_scope(conn)     # AA-1485: an agency's planner offers only the tours it sells
+    offered = await chat_tools.countries(conn, scope)
     calls: list = []
     answered: list = []           # the calls of this turn that returned a reply
     started = plan_chat.clock()
@@ -655,7 +655,7 @@ async def _chat(conn, trip_id: str, body: dict, guest_token: Optional[str], call
     try:
         result = await plan_chat.run_turn(conn, message=message, history=plan_chat.clean_history(body.get("history")),
                                           itinerary=itinerary, offered=offered, generate=generate,
-                                          before_call=before_call)
+                                          before_call=before_call, scope=scope)
     except llm_gateway.BedrockError as e:
         # Every attempt failed, the route deadline passed or a circuit is open: each attempt is a ledger row, billed
         # ones count against the month; the traveller gets the "unavailable" pause.

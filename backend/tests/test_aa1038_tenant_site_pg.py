@@ -394,6 +394,25 @@ async def test_the_route_finder_scope_is_each_agencys_own_tours_as_the_runtime_r
     assert await tenant_tours.served_scope(await tenant_site.lookup("aa-tripplanner", pool=pool), pool=pool) is None
 
 
+async def test_the_chat_finds_only_the_asking_agencys_tours_as_the_runtime_role(db, tp_conn):
+    """AA-1485: tenant_tours.FIND_SQL (the planning chat's find_tours) returns the agency's rows only, by country, words
+    of its own title or summary, and length."""
+    pool = _OneConnPool(tp_conn)
+
+    async def find(tenant_id, country=None, words=None, max_days=None):
+        rows = await tenant_tours.find_tours(tenant_id, country=country, words=words, max_days=max_days, limit=6,
+                                             pool=pool)
+        return [dict(r) for r in rows]
+
+    fern = {"tour_id": TOUR_A1, "title": "Quillmere fern valley walk", "country": "Laos", "duration_days": 4}
+    assert await find(AGENCY_A) == [fern]
+    assert await find(AGENCY_A, "laos", ["fern", "summary"], 4) == [fern]       # a title word and a summary word
+    assert [t["tour_id"] for t in await find(AGENCY_B, "Laos")] == [TOUR_B1]
+    assert await find(AGENCY_A, words=["salt"]) == []                             # the other agency's tour
+    assert await find(AGENCY_A, max_days=3) == [] and await find(AGENCY_A, "Vietnam") == []
+    assert await find(SYNTH_EMPTY) == []
+
+
 async def test_the_map_countries_of_each_agency_are_those_of_its_own_tours_as_the_runtime_role(db, tp_conn):
     """AA-1343: tenant_tours.SOLD_COUNTRIES_SQL reads the agency's rows only; an agency with none has no country; the
     AA-hosted tenant is not narrowed; an unknown slug is not served."""
