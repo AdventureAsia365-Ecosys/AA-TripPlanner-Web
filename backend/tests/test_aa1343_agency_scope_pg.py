@@ -11,6 +11,7 @@ import pytest
 
 pytest.importorskip("asyncpg")
 
+from backend.assembly import chat_tools  # noqa: E402
 from backend.assembly import suggestions as suggest_mod  # noqa: E402
 from backend.browse import search as search_mod  # noqa: E402
 from backend.browse import tiles as tiles_mod  # noqa: E402
@@ -42,3 +43,17 @@ async def test_the_map_reads_and_suggestions_of_an_agency_stay_in_its_countries(
     assert free["suggestions"] and laos["suggestions"]
     assert {s["id"] for s in laos["suggestions"]} <= per_country["laos"]
     assert {s["id"] for s in viet["suggestions"]} <= per_country["vietnam"]
+
+
+async def test_the_chats_experience_search_of_an_agency_stays_in_its_countries(pool):
+    """AA-1485: the planning chat's scoped experience SQL returns the experiences of the sold countries only; with every
+    country sold it equals the unscoped read."""
+    async def found(sold, country=None):
+        return [dict(r) for r in await pool.fetch(chat_tools.FIND_EXPERIENCES_SCOPED_SQL, country, ["culinary"], 50,
+                                                  sold)]
+
+    everything = [dict(r) for r in await pool.fetch(chat_tools.FIND_EXPERIENCES_SQL, None, ["culinary"], 50)]
+    assert {r["country"] for r in everything} == {"Laos", "Vietnam"}
+    assert await found(["laos", "vietnam"]) == everything
+    assert await found(["laos"]) == [r for r in everything if r["country"] == "Laos"]
+    assert await found(["laos"], "Vietnam") == [] and await found([]) == []

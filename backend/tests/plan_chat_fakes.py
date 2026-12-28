@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from backend.assembly import chat_tools
+from backend.browse import tenant_tours
 from backend.shared import monthly_spend
 
 
@@ -40,6 +41,8 @@ TOURS = [
     {"tour_id": TOUR_TEMPLES, "title": "Tavora Temples and River", "country": "Tavora", "duration_days": 5,
      "summary": "Temples and a river cruise"},
 ]
+# What an agency's view (catalog.v_tenant_tour_v1) serves by default: both tours, under these titles.
+AGENCY_TOURS = [{**t, "source_id": f"src-{i}"} for i, t in enumerate(TOURS, 1)]
 COUNTRIES = [
     {"country": "Norland", "tour_count": 14, "min_days": 3, "max_days": 12},
     {"country": "Tavora", "tour_count": 6, "min_days": 2, "max_days": 8},
@@ -65,9 +68,13 @@ def _proposal(days: list[tuple], title: str) -> dict:
             "days": [{"day": d, "name": place, "component_id": cid} for d, place, cid in days]}
 
 
-async def fake_proposals(conn: Any, country: str, days: int) -> dict:
-    found = ROUTE_DAYS.get(country, [])[:days]
-    title = "Norland Coast and Hills" if country == "Norland" else "Tavora Temples and River"
+async def fake_proposals(conn: Any, country: str, days: int, scope: Any = None) -> dict:
+    """routes.proposals over the invented tours: with a scope, only its tours and their titles (as the real one)."""
+    tour = next((t for t in AGENCY_TOURS if t["country"] == country), None)
+    if tour is None or (scope is not None and tour["source_id"] not in scope):
+        return {"country": country, "days": days, "proposals": []}
+    found = ROUTE_DAYS[country][:days]
+    title = tour["title"] if scope is None else scope[tour["source_id"]]["title"]
     return {"country": country, "days": days, "proposals": [_proposal(found, title)] if found else []}
 
 
@@ -85,7 +92,10 @@ def itinerary(names: list[str]) -> list[dict]:
 class CatalogConn:
     """Answers the chat tools' catalog reads and the monthly spend table from memory (the same filters as the SQL)."""
 
-    def __init__(self) -> None:
+    def __init__(self, agency_tours: Any = None) -> None:
+        self.agency_tours = AGENCY_TOURS if agency_tours is None else agency_tours
+        self.scope_error: Any = None
+        self.find_error: Any = None
         self.month: dict[tuple[str, str], tuple[float, int]] = {}
         self.month_unreadable = False
         self.month_write_fails = False
@@ -102,10 +112,25 @@ class CatalogConn:
                    and all(w in f"{t['title']} {t['summary']}".lower() for w in (words or []))
                    and (max_days is None or t["duration_days"] <= max_days)]
             return sorted(out, key=lambda t: (t["duration_days"], t["title"]))[:limit]
-        if query == chat_tools.FIND_EXPERIENCES_SQL:
-            country, words, limit = args
+        if query == tenant_tours.SCOPE_SQL:
+            if self.scope_error:
+                raise self.scope_error
+            return [dict(t) for t in self.agency_tours]
+        if query == tenant_tours.FIND_SQL:
+            if self.find_error:
+                raise self.find_error
+            _tenant, country, words, max_days, limit = args
+            out = [t for t in self.agency_tours
+                   if (country is None or t["country"].lower() == country.lower())
+                   and all(w in f"{t['title']} {t['summary']}".lower() for w in (words or []))
+                   and (max_days is None or t["duration_days"] <= max_days)]
+            return sorted(out, key=lambda t: (t["duration_days"], t["title"]))[:limit]
+        if query in (chat_tools.FIND_EXPERIENCES_SQL, chat_tools.FIND_EXPERIENCES_SCOPED_SQL):
+            country, words, limit = args[:3]
+            sold = args[3] if query == chat_tools.FIND_EXPERIENCES_SCOPED_SQL else None
             out = [e for e in EXPERIENCES
-                   if (country is None or e["country"].lower() == country.lower())
+                   if (sold is None or e["country"].lower() in sold)
+                   and (country is None or e["country"].lower() == country.lower())
                    and all(w in f"{e['name']} {e['activity']} {e['place']}".lower() for w in words)]
             return sorted(out, key=lambda e: (e["name"].lower(), e["place"]))[:limit]
         if query == chat_tools.COMPONENT_NAMES_SQL:

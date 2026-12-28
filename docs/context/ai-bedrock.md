@@ -133,7 +133,11 @@
   passes only where the turn's catalog names it ("Hidden Valley Temple" or "Royal Palace" do not). When the turn's last
   tool was `route_options` and the model answered without a proposal, the server proposes the first option and says so
   (ledger signal `server_proposal`). The planner shows the AI notice under each reply with `ai_generated: true` only
-  (lane S277 l33, `docs/implementation-notes/AA-1041-l33.md`). The chat writes
+  (lane S277 l33, `docs/implementation-notes/AA-1041-l33.md`). **On an agency's planner (AA-1485)** the turn's tenant is
+  resolved once to its scope (`chat_tools.agency_scope` over `tenant_tours.served_scope`): the offered countries, the
+  routes and the tours are those the agency sells, under its own titles, and experiences are those in the countries it
+  sells. No tour, or a scope that cannot be read, gives empty lists, never AA's tours; AA's own planner and the
+  AA-hosted demo tenant are not narrowed. The chat writes
   no trip state: "Apply to my trip" runs `remove` + `apply-route`. Money gates before every model call: the chat's
   month caps (tp-029 `tripplanner.ai_spend_month`, `TP_PLAN_CHAT_MONTHLY_CAP_USD` for the app and
   `TP_PLAN_CHAT_TENANT_MONTHLY_CAP_USD` per tenant, 2 USD each by default), then `budget_status` (daily app caps, the

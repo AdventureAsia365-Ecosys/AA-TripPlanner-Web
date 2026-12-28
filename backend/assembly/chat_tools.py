@@ -7,8 +7,12 @@ graph of ``backend/browse/routes.py``), and every tour or experience it returns 
 can never carry a place, a tour or an id the catalog did not return on this turn.
 
 Every read is bounded (a few rows), has no traveller data in it and no free text from the model reaches SQL except as
-a bound parameter (search words are reduced to letters and digits first). The views are live-only and need no tenant:
-the same rows every planner sees.
+a bound parameter (search words are reduced to letters and digits first). The views are live-only.
+
+AA-1485: on an agency's planner every tool keeps to the tours that agency sells (:class:`AgencyScope`, from
+``tenant_tours.served_scope``, the rule of its route finder), under the agency's titles, and experiences keep to the
+countries of those tours. No tour, or a scope that cannot be read, is an empty answer, never AA's tours. AA's own
+planner has no scope (None) and reads the whole catalogue.
 """
 from __future__ import annotations
 
@@ -18,6 +22,8 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from backend.browse import routes as routes_mod
+from backend.browse import tenant_tours
+from backend.shared import tenant, tenant_budget
 
 TOOL_NAMES = ("route_options", "find_tours", "tour_route", "find_experiences")
 MAX_TOURS = 6
@@ -65,6 +71,10 @@ FIND_EXPERIENCES_SQL = """
     LIMIT $3::int
 """
 
+# AA-1485: the same read on an agency's planner. $4 = the lower-cased countries of the tours it sells.
+FIND_EXPERIENCES_SCOPED_SQL = FIND_EXPERIENCES_SQL.replace(
+    "WHERE c.embedding IS NOT NULL", "WHERE c.embedding IS NOT NULL AND lower(c.country) = ANY($4::text[])")
+
 # The names of planner experiences by id (for a route proposal's days, whose rows carry the place but not the name).
 COMPONENT_NAMES_SQL = """
     SELECT c.component_id::text AS component_id, c.name, c.country, d.name AS place
@@ -82,6 +92,28 @@ _STOPWORDS = frozenset(
 class ToolError(ValueError):
     """A tool call the server refuses (unknown tool, bad arguments). The message is shown to the model, never the
     traveller."""
+
+
+@dataclass(frozen=True)
+class AgencyScope:
+    """The tours one agency sells (AA-1485): ``tours`` is ``tenant_tours.served_scope``, by source id. Where a scope is
+    optional, None means AA's own planner (nothing is narrowed)."""
+
+    tenant_id: str
+    tours: dict[str, dict]
+
+
+async def agency_scope(conn: Any) -> Optional[AgencyScope]:
+    """The scope of the request's tenant; None on AA's own planner. A read that fails is an empty scope: the chat then
+    offers nothing, never AA's catalogue."""
+    tid = tenant.current_id()
+    if tenant_budget.exempt(tid):
+        return None
+    try:
+        tours = await tenant_tours.served_scope({"tenant_id": tid}, pool=conn)
+    except tenant_tours.TenantToursUnavailable:
+        tours = {}
+    return AgencyScope(tid, tours or {})
 
 
 @dataclass
@@ -136,7 +168,24 @@ def search_words(text: Any) -> list[str]:
     return out
 
 
-async def countries(conn: Any) -> list[dict]:
+def _scope_countries(scope: AgencyScope) -> list[dict]:
+    """The countries of an agency's tours, in the row shape and order of COUNTRIES_SQL (case ignored)."""
+    groups: dict[str, list[dict]] = {}
+    for t in scope.tours.values():
+        if name := (t.get("country") or "").strip():
+            groups.setdefault(name.lower(), []).append({**t, "country": name})
+    out = []
+    for tours in groups.values():
+        lengths = [t["duration_days"] for t in tours if t.get("duration_days") is not None]
+        out.append({"country": min(t["country"] for t in tours), "tours": len(tours),
+                    "min_days": min(lengths, default=None), "max_days": max(lengths, default=None)})
+    return sorted(out, key=lambda c: (-c["tours"], c["country"]))
+
+
+async def countries(conn: Any, scope: Optional[AgencyScope] = None) -> list[dict]:
+    """The countries the chat may offer: those AA sells tours in, or those of the agency's own tours."""
+    if scope is not None:
+        return _scope_countries(scope)
     return [{"country": r["country"], "tours": int(r["tour_count"]), "min_days": r["min_days"],
              "max_days": r["max_days"]} for r in await conn.fetch(COUNTRIES_SQL)]
 
@@ -170,20 +219,21 @@ def _not_offered(country: Any, offered: list[dict]) -> dict:
             "countries_offered": [c["country"] for c in offered]}
 
 
-async def run(conn: Any, name: str, args: Any, refs: Refs, offered: list[dict]) -> dict:
+async def run(conn: Any, name: str, args: Any, refs: Refs, offered: list[dict],
+              scope: Optional[AgencyScope] = None) -> dict:
     """Run one tool and return its JSON-able result (references in place of ids). Raises ToolError for a call the
-    server refuses."""
+    server refuses. ``scope`` keeps every read to one agency's tours (None = AA's own planner)."""
     if name not in TOOL_NAMES:
         raise ToolError(f"unknown tool {str(name)[:40]!r}; tools: {', '.join(TOOL_NAMES)}")
     if not isinstance(args, dict):
         raise ToolError("args must be an object")
     if name == "route_options":
-        return await _route_options(conn, args, refs, offered)
+        return await _route_options(conn, args, refs, offered, scope)
     if name == "find_tours":
-        return await _find_tours(conn, args, refs, offered)
+        return await _find_tours(conn, args, refs, offered, scope)
     if name == "tour_route":
         return await _tour_route(conn, args, refs)
-    return await _find_experiences(conn, args, refs, offered)
+    return await _find_experiences(conn, args, refs, offered, scope)
 
 
 def _country_arg(args: dict, offered: list[dict], required: bool) -> tuple[Optional[str], Optional[dict]]:
@@ -221,12 +271,13 @@ async def _days_with_refs(conn: Any, proposal: dict, refs: Refs) -> list[dict]:
     return out
 
 
-async def _route_options(conn: Any, args: dict, refs: Refs, offered: list[dict]) -> dict:
+async def _route_options(conn: Any, args: dict, refs: Refs, offered: list[dict],
+                         scope: Optional[AgencyScope]) -> dict:
     country, refused = _country_arg(args, offered, required=True)
     if refused:
         return refused
     days = _int_arg(args, "days", 1, MAX_DAYS, required=True)
-    found = await routes_mod.proposals(conn, country, days)
+    found = await routes_mod.proposals(conn, country, days, scope=scope.tours if scope is not None else None)
     options = []
     for p in found.get("proposals", [])[:MAX_ROUTE_OPTIONS]:
         tours = []
@@ -239,13 +290,29 @@ async def _route_options(conn: Any, args: dict, refs: Refs, offered: list[dict])
     return {"country": country, "days": days, "options": options}
 
 
-async def _find_tours(conn: Any, args: dict, refs: Refs, offered: list[dict]) -> dict:
+async def _agency_tours(conn: Any, scope: AgencyScope, country: Optional[str], words: list[str],
+                        max_days: Optional[int]) -> list:
+    """The agency's matching tours; none when it sells none or the read fails (the turn goes on)."""
+    if not scope.tours:
+        return []
+    try:
+        return await tenant_tours.find_tours(scope.tenant_id, country=country, words=words or None, max_days=max_days,
+                                             limit=MAX_TOURS, pool=conn)
+    except tenant_tours.TenantToursUnavailable:
+        return []
+
+
+async def _find_tours(conn: Any, args: dict, refs: Refs, offered: list[dict],
+                      scope: Optional[AgencyScope]) -> dict:
     country, refused = _country_arg(args, offered, required=False)
     if refused:
         return refused
     words = search_words(args.get("text"))
     max_days = _int_arg(args, "max_days", 1, MAX_DAYS)
-    rows = await conn.fetch(FIND_TOURS_SQL, country, words or None, max_days, MAX_TOURS)
+    if scope is not None:
+        rows = await _agency_tours(conn, scope, country, words, max_days)
+    else:
+        rows = await conn.fetch(FIND_TOURS_SQL, country, words or None, max_days, MAX_TOURS)
     tours = []
     for r in rows:
         ref = refs.add("tour", r["tour_id"], {"tour_id": r["tour_id"], "title": r["title"], "country": r["country"],
@@ -265,14 +332,19 @@ async def _tour_route(conn: Any, args: dict, refs: Refs) -> dict:
             "days": await _days_with_refs(conn, proposal, refs)}
 
 
-async def _find_experiences(conn: Any, args: dict, refs: Refs, offered: list[dict]) -> dict:
+async def _find_experiences(conn: Any, args: dict, refs: Refs, offered: list[dict],
+                            scope: Optional[AgencyScope]) -> dict:
     country, refused = _country_arg(args, offered, required=False)
     if refused:
         return refused
     words = search_words(args.get("text"))
     if not words:
         raise ToolError("text needs at least one word of 3 or more letters")
-    rows = await conn.fetch(FIND_EXPERIENCES_SQL, country, words, MAX_EXPERIENCES)
+    if scope is not None:
+        sold = [c["country"].lower() for c in _scope_countries(scope)]
+        rows = await conn.fetch(FIND_EXPERIENCES_SCOPED_SQL, country, words, MAX_EXPERIENCES, sold) if sold else []
+    else:
+        rows = await conn.fetch(FIND_EXPERIENCES_SQL, country, words, MAX_EXPERIENCES)
     out = []
     for r in rows:
         ref = refs.add("component", r["component_id"], {"component_id": r["component_id"], "name": r["name"],
