@@ -394,6 +394,15 @@ async def test_the_route_finder_scope_is_each_agencys_own_tours_as_the_runtime_r
     assert await tenant_tours.served_scope(await tenant_site.lookup("aa-tripplanner", pool=pool), pool=pool) is None
 
 
+async def test_the_display_name_is_the_name_of_the_tenants_pages_as_the_runtime_role(db, tp_conn):
+    """AA-1485: the planning chat reads the agency's name by tenant id; it is the one its pages show."""
+    pool = _OneConnPool(tp_conn)
+    for slug in ("quillmere-voyages", "ottervale-journeys"):
+        site = await tenant_site.lookup(slug, pool=pool)
+        assert site["name"] and await tenant_site.display_name(site["tenant_id"], pool=pool) == site["name"]
+    assert await tenant_site.display_name("99999999-0000-4000-8000-000000000999", pool=pool) is None
+
+
 async def test_the_chat_finds_only_the_asking_agencys_tours_as_the_runtime_role(db, tp_conn):
     """AA-1485: tenant_tours.FIND_SQL (the planning chat's find_tours) returns the agency's rows only, by country, words
     of its own title or summary, and length."""

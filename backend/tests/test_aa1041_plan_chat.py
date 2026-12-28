@@ -280,7 +280,7 @@ def test_the_signal_carries_no_text():
 
 
 def test_the_chat_prompt_is_registered():
-    assert prompt_registry.version_for(plan_chat.STAGE) == "v2"
+    assert prompt_registry.version_for(plan_chat.STAGE) == "v3"
 
 
 # --- monthly spend --------------------------------------------------------------------------------------------------
