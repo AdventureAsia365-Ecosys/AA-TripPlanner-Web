@@ -83,10 +83,15 @@ def test_every_job_module_that_names_a_tenant_table_opens_the_system_scope():
     # erase's verification census counts the tenant's rows left in them (tenant.erasure.v1), under the same scope.
     # AA-1443: the traveller erase reads and erases one person's rows across every tenant, under the same scope; the
     # Dev-only synthetic traveller seed writes one invented traveller of a synthetic tenant, naming that tenant.
-    assert sorted(named) == ["backend/jobs/lead_deliver.py", "backend/jobs/outbox_redact.py",
+    # AA-1475: the two retention kinds work across every tenant but the pilots; retention.py holds SQL they share and
+    # opens no connection.
+    helper = named.pop("backend/jobs/retention.py")
+    assert not ACQUIRE_RE.search(helper) and ".acquire(" not in helper
+    assert sorted(named) == ["backend/jobs/accounts_retention.py", "backend/jobs/lead_deliver.py", "backend/jobs/outbox_redact.py",
                              "backend/jobs/synthetic_traveller_seed.py",
                              "backend/jobs/tenant_backup.py", "backend/jobs/tenant_erase.py",
-                             "backend/jobs/tenant_restore_drill.py", "backend/jobs/traveller_erase.py"], sorted(named)
+                             "backend/jobs/tenant_restore_drill.py", "backend/jobs/traveller_erase.py",
+                             "backend/jobs/trips_retention.py"], sorted(named)
     for name, src in named.items():
         acquires = ACQUIRE_RE.findall(src)
         assert acquires, name

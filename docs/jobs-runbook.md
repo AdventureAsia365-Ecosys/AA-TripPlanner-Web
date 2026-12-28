@@ -7,8 +7,11 @@ directly (IAM, no HTTP route; the commands below use the operator profile `aa365
 AA-1004 S305, with `aa365-admin` and MFA as the fallback). Its kinds:
 
 - `tp_retention_outbox_redact`: the personal data in `tripplanner.outbox.payload` (customer name, email, phone,
-  signed-in identity, custom day notes) is removed 90 days after the row was written (data standards DM-6.6 / DM-7.2).
+  signed-in identity, custom day notes) is removed 90 days after the row was written (setting
+  `tripplanner.retention.outbox_redact_days`; data standards DM-6.6 / DM-7.2).
   The row, its `idempotency_key` and `schema_version` stay.
+- `tp_retention_trips` and `tp_retention_accounts` (AA-1475): guest trips, sessions and contacts, and unused traveller
+  accounts, past their window. They only count until an operator starts a live run; see "Guest trips and unused accounts".
 - `tp_retention_ai_rate_counter` (AA-1015, tp-023): the windows of `tripplanner.ai_rate_counter` (the AI route
   limiter's counters: an HMAC key, a window start and a count, no personal data) that started before UTC midnight
   2 days ago are deleted. Same mode rules: the daily run is a DRY RUN until a manual live run succeeded, then live,
@@ -97,7 +100,8 @@ aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format ra
 
 Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancelled`) and, for a retention run,
 `result.mode` (`dry_run`, `live`, `held`, `failed`), `candidates_total`, `candidates_with_contact`, `affected_total`,
-`remaining_with_contact` and `summary`.
+`remaining_with_contact` and `summary`. `retention` lists, per retention kind, its dry-run switch, its windows and the
+mode, candidates and affected count of its last run (counts only).
 
 ## First real run (destructive-ops procedure)
 
@@ -115,7 +119,7 @@ Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancel
    ```
 
 2. **Approval:** the tech lead reads `candidates_total` / `candidates_with_contact` and approves a `max_rows`.
-3. **Live run** with the approved count (90-day window):
+3. **Live run** with the approved count (window: the setting `tripplanner.retention.outbox_redact_days`, default 90):
 
    ```bash
    aws lambda invoke --function-name aa-tripplanner-dev-jobs --cli-binary-format raw-in-base64-out --payload '{"op":"enqueue","kind":"tp_retention_outbox_redact","payload":{"dry_run":false,"max_rows":N}}' --profile aa365-sso --region us-west-1 /tmp/tp-jobs.json && cat /tmp/tp-jobs.json
@@ -124,6 +128,7 @@ Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancel
    `result.remaining_with_contact` must be 0 when `max_rows` covered every candidate.
 4. **Independent verification** (a new connection; DB Migrate `mode=run-script`, since the `tripplanner` schema is
    not readable from the CIS container): rows older than the cutoff that still hold contact data must be 0.
+   Put the `windows.payload_pii` value of the run's result in place of `90` when the setting differs.
 
    ```sql
    SELECT count(*) FROM tripplanner.outbox o WHERE o.created_at < date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '90 days' AND (o.payload -> 'customer' ->> 'name' IS NOT NULL OR o.payload -> 'customer' ->> 'email' IS NOT NULL OR o.payload -> 'customer' ->> 'phone' IS NOT NULL OR coalesce(o.payload -> 'customer' -> 'identity', 'null'::jsonb) <> 'null'::jsonb);
@@ -131,6 +136,26 @@ Each job shows `status` (`succeeded` / `failed` / `queued` / `running` / `cancel
 
 After the first approved live run the daily tick runs live by itself, and stops (HELD) when a run would touch more
 than 2x the previous live run's rows (floor 1,000). A HELD run writes nothing; repeat steps 1-4.
+
+## Guest trips and unused accounts (AA-1475)
+
+The daily tick runs both kinds as a DRY RUN, whatever the switches say. The first live run of each kind, and the first
+after a window change, needs the tech lead's approval of the counts (DM-7.5). Use the invoke command of "First real run"
+with the events below.
+
+1. **DRY RUN** (the same for `tp_retention_accounts`; add `"synthetic_only":true` to count synthetic tenants only):
+   `{"op":"enqueue","kind":"tp_retention_trips","payload":{"dry_run":true}}`. `candidates` = what a live run would
+   remove, `protected_total` = past the window but kept because something still refers to it, `protected_unverified` =
+   the part kept because the other app does not say.
+2. **Legal hold:** TripPlanner stores none. Check `crm.legal_hold` by hand before a live run.
+3. **Approval** of `candidates_total`, then turn the switch off on Platform > Settings
+   (`tripplanner.retention.trips_dry_run` / `accounts_dry_run`; two people).
+4. **Live run** with the approved count and the scope of the DRY RUN: `"payload":{"dry_run":false,"max_rows":N}`. It never
+   removes more than N. Refusals change nothing: `retention_dry_run_on`, `settings_unreadable`, `dry_run_missing` (one
+   DRY RUN approves one attempt, a refused one included), `window_changed`, `tenant_markers_unknown`.
+5. Run the DRY RUN again (it must count what is left), then turn the switch back on.
+
+An anonymised account's Cognito user is not touched: remove it by hand as in the root erasure runbook.
 
 ## Live proof run before rows are 90 days old (Dev only)
 
@@ -143,7 +168,7 @@ close it. An override run never counts as the last live run: the daily tick stay
 
 - `aa-tripplanner-dev-jobs-errors`: a tick failed, a job failed, or a retention run was HELD. Read the `status` and
   the log group `/aws/lambda/aa-tripplanner-dev-jobs` (`job_finished`, `jobs_run`, `outbox_redact_held`,
-  `outbox_redact_failed`, `rate_counter_purge_held`, `rate_counter_purge_failed` lines). A tick before tp-023 is
+  `outbox_redact_failed`, `rate_counter_purge_held`, `rate_counter_purge_failed`, `retention_failed` lines). A tick before tp-023 is
   applied fails the rate-counter kind (`UndefinedTableError`): apply tp-023, the next tick is clean. A failed live run keeps the batches it committed; the job result says how many.
 - `aa-tripplanner-dev-jobs-not-run`: no daily tick for 2 days (the daily schedule disabled or broken). It counts the
   tick's `jobs_run` log line with `"op": "tick"` (metric `AA/TripPlanner` `JobsTickRuns`), not invocations: the

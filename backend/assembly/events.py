@@ -1,6 +1,7 @@
 """Append-only trip_events writer + trip_drafts projection updater.
 
-trip_events is the canonical source of truth (never deleted). trip_drafts
+trip_events is the canonical source of truth (append-only; a trip's events go
+only with the whole trip: retention AA-1475, erasure). trip_drafts
 is a read-cache PROJECTION, updated in the SAME transaction as each event
 append. Rule enforced here: you cannot update the projection without
 appending the corresponding event — both happen inside append_event().

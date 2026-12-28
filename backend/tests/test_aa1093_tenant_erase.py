@@ -373,7 +373,7 @@ def test_kinds_are_registered_and_the_erase_and_pilot_backup_run_daily_once():
         assert k.KIND in handler.HANDLERS and handler.MAX_ATTEMPTS[k.KIND] == k.MAX_ATTEMPTS
         assert k.KIND.startswith("tp_")
     assert set(handler.DAILY) - {"tp_retention_outbox_redact", "tp_retention_ai_rate_counter",
-                                 "tp_lead_deliver"} == {tenant_erase.KIND, tenant_backup.KIND}
+                                 "tp_lead_deliver", "tp_retention_trips", "tp_retention_accounts"} == {tenant_erase.KIND, tenant_backup.KIND}
     payload, attempts, key = handler.DAILY[tenant_erase.KIND]
     assert payload == {"trigger": "schedule"} and attempts == 1
     assert key(date(2026, 11, 13)) == "tp_tenant_erase:schedule:2026-11-13"

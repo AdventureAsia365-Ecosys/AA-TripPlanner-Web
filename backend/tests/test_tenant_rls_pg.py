@@ -40,7 +40,7 @@ from backend import config  # noqa: E402
 from backend.assembly import handler  # noqa: E402
 from backend.jobs import lead_deliver, outbox_redact  # noqa: E402
 from backend.jobs.queue import Job  # noqa: E402
-from backend.shared import tenant  # noqa: E402
+from backend.shared import settings, tenant  # noqa: E402
 
 DEMO = config.DEMO_TENANT_ID
 FORGED = "7e57c0de-0000-4000-8000-00000000beef"
@@ -225,7 +225,7 @@ _INQUIRY = {"contract": "inquiry.submitted", "version": 1.4, "idempotency_key": 
             "itinerary": {"legs": [], "days": [], "custom_days": []}}
 
 
-async def test_the_outbox_redaction_reaches_every_tenant_through_the_system_scope(db, tp_conn):
+async def test_the_outbox_redaction_reaches_every_tenant_through_the_system_scope(db, tp_conn, settings_view):
     """The jobs Lambda binds no tenant: without the system scope it would see no outbox row under FORCE."""
     su = await asyncpg.connect(db["su_dsn"])
     try:
@@ -237,6 +237,7 @@ async def test_the_outbox_redaction_reaches_every_tenant_through_the_system_scop
                 "tenant_id, created_at) VALUES ('inquiry.submitted', 1, $1, $2, $3::jsonb, $4::uuid, "
                 "now() - interval '120 days') RETURNING id", f"{trip}:aa1038", trip, json.dumps(_INQUIRY), tid))
         assert await tp_conn.fetchval("SELECT count(*) AS n FROM tripplanner.outbox") == 0   # no context, no row
+        await settings.refresh(tp_conn)   # a live run needs the window from the settings view (AA-1475)
         res = await outbox_redact.run(_Pool(tp_conn), Job(id="j1", kind=outbox_redact.KIND,
                                                           payload={"dry_run": False, "max_rows": 100, "pause_ms": 0}),
                                       environ={})

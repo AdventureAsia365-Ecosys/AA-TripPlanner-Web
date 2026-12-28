@@ -210,8 +210,8 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   so a bad value fails the cold start and a non-uuid is never bound). Each request logs one line `tenant_context`
   `{tenant_id, source}` (no request values). `backend/tests/test_aa1038_force_rls.py` fails when a connection in
   `backend/assembly/` is acquired without `tenant.bound` in the same `async with`.
-- **Jobs path (system scope).** The jobs Lambda (same login role `tripplanner`) binds no tenant. The two kinds that
-  touch a tenant table, `tp_retention_outbox_redact` and `tp_lead_deliver`, open `tenant.system_scope(conn, op=KIND)`
+- **Jobs path (system scope).** The jobs Lambda (same login role `tripplanner`) binds no tenant. The kinds that
+  touch a tenant table, such as `tp_retention_outbox_redact`, `tp_lead_deliver` and `tp_retention_trips`, open `tenant.system_scope(conn, op=KIND)`
   for their run (`SELECT set_config('app.tenant_scope', 'system', false)`, `RESET app.tenant_scope` in a `finally`; a
   reset that fails terminates the connection, log `tenant_scope_reset_failed`); each logs `tenant_context`
   `{tenant_id: null, source: "system", scope: "system", op}`. `test_aa1038_force_rls.py` fails when any module outside

@@ -20,7 +20,8 @@ Events (``op``; the scheduler sends ``{"op": "tick", "source": "aa-861-daily"}``
 ``run``
     Run due jobs only.
 ``status``
-    The 20 latest jobs of every registered kind (ids, status, counts; read only).
+    The 20 latest jobs of every registered kind (ids, status, counts; read only), and ``retention`` (AA-1475): per
+    retention kind its dry-run switch, its windows and the mode, candidates and affected count of its last run.
 ``settings``
     S279 L5 (AA-1096): what this container serves from the admin-editable settings (``backend/shared/settings.py``,
     read from ``catalog.v_app_settings_v1``): each key's value, source (tenant / platform / fallback / env) and version,
@@ -47,6 +48,9 @@ AA-1443 (GL-28): ``tp_traveller_erase`` (by ``enqueue``: one traveller, DRY RUN 
 ``tp_synthetic_traveller_seed`` (by ``enqueue``, never in prod: one invented traveller of a tenant CIS marks synthetic,
 the subject of the Dev erasure drill).
 
+AA-1475: ``tp_retention_trips`` and ``tp_retention_accounts`` (daily, DRY RUN only; by ``enqueue``: a DRY RUN, or a live
+run with the approved count while the kind's dry-run switch is off; ``backend/jobs/retention.py``).
+
 Every answer is ids, statuses and counts only (DM-6.3); the log lines are ``job_*`` / ``jobs_*`` events.
 """
 from __future__ import annotations
@@ -58,16 +62,19 @@ from typing import Any, Callable, Optional
 
 from backend import config
 from backend.jobs import (
+    accounts_retention,
     lead_deliver,
     outbox_redact,
     queue,
     rate_counter_purge,
+    retention,
     runner,
     synthetic_traveller_seed,
     tenant_backup,
     tenant_erase,
     tenant_restore_drill,
     traveller_erase,
+    trips_retention,
 )
 from backend.shared import app_profile, observability, settings, tenant
 
@@ -81,6 +88,8 @@ HANDLERS: dict[str, runner.Handler] = {
     tenant_restore_drill.KIND: tenant_restore_drill.run,  # AA-1093: a backup into pg_temp, compared, rolled back
     traveller_erase.KIND: traveller_erase.run,  # AA-1443: one traveller's erasure (operator enqueue, DRY RUN first)
     synthetic_traveller_seed.KIND: synthetic_traveller_seed.run,  # AA-1443: a synthetic traveller for the Dev drill
+    trips_retention.KIND: trips_retention.run,  # AA-1475: guest trips, sessions and contacts past their window
+    accounts_retention.KIND: accounts_retention.run,  # AA-1475: unused traveller accounts (anonymised)
 }
 # Kinds the daily tick queues: kind -> (payload, max_attempts, idempotency key of a UTC day).
 DAILY: dict[str, tuple[dict[str, Any], int, Callable[[date], str]]] = {
@@ -91,6 +100,10 @@ DAILY: dict[str, tuple[dict[str, Any], int, Callable[[date], str]]] = {
     tenant_erase.KIND: ({"trigger": "schedule"}, tenant_erase.MAX_ATTEMPTS, tenant_erase.schedule_key),
     # AA-1093 D11: back up the tenants CIS marks is_pilot (no_feed, nothing done, until a marker view is readable)
     tenant_backup.KIND: ({"trigger": "schedule"}, tenant_backup.MAX_ATTEMPTS, tenant_backup.schedule_key),
+    # AA-1475: the daily run of these two is a DRY RUN, always
+    trips_retention.KIND: ({"trigger": "schedule"}, trips_retention.MAX_ATTEMPTS, trips_retention.schedule_key),
+    accounts_retention.KIND: ({"trigger": "schedule"}, accounts_retention.MAX_ATTEMPTS,
+                              accounts_retention.schedule_key),
 }
 MAX_ATTEMPTS: dict[str, int] = {outbox_redact.KIND: outbox_redact.MAX_ATTEMPTS,
                                 rate_counter_purge.KIND: rate_counter_purge.MAX_ATTEMPTS,
@@ -99,7 +112,9 @@ MAX_ATTEMPTS: dict[str, int] = {outbox_redact.KIND: outbox_redact.MAX_ATTEMPTS,
                                 tenant_backup.KIND: tenant_backup.MAX_ATTEMPTS,
                                 tenant_restore_drill.KIND: tenant_restore_drill.MAX_ATTEMPTS,
                                 traveller_erase.KIND: traveller_erase.MAX_ATTEMPTS,
-                                synthetic_traveller_seed.KIND: synthetic_traveller_seed.MAX_ATTEMPTS}
+                                synthetic_traveller_seed.KIND: synthetic_traveller_seed.MAX_ATTEMPTS,
+                                trips_retention.KIND: trips_retention.MAX_ATTEMPTS,
+                                accounts_retention.KIND: accounts_retention.MAX_ATTEMPTS}
 SCHEDULER = "scheduler:tp-jobs-daily"
 FEED_SCHEDULER = "scheduler:tp-erasure-feed"
 FEED_SOURCE = "aa-1093-erasure-feed"    # the "source" of the erasure feed schedule's event (AA-CIS-Infra)
@@ -192,7 +207,8 @@ def _enqueue_refusal(op: str, event: dict[str, Any]) -> Optional[str]:
     payload = event.get("payload") or {}
     if not isinstance(payload, dict):
         return "payload must be an object"
-    return RESERVED_TRIGGERS.get(str(payload.get("trigger")))
+    return (RESERVED_TRIGGERS.get(str(payload.get("trigger")))
+            or retention.switch_refusal(event.get("kind"), payload))
 
 
 async def serve(event: dict[str, Any], *, pool: Any, worker: str, time_left: Callable[[], float],
@@ -212,7 +228,8 @@ async def serve(event: dict[str, Any], *, pool: Any, worker: str, time_left: Cal
         return await settings_status(pool)
     if op == "status":
         async with pool.acquire() as conn:
-            return {"op": op, "jobs": await queue.recent(conn, sorted(HANDLERS))}
+            return {"op": op, "jobs": await queue.recent(conn, sorted(HANDLERS)),
+                    "retention": await retention.status(conn)}
     if op == "erasure_feed":
         return await erasure_feed(event, pool=pool, worker=worker, time_left=time_left)
     queued: list[str] = []

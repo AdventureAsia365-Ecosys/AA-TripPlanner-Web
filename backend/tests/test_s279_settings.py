@@ -51,6 +51,12 @@ SEED = {
     "tripplanner.search.min_similarity_vi": (0.30, 0, 0.9, False),  # AA-1200 (CIS 511): the Vietnamese planner's floor
     "tripplanner.planner.days_min": (2, 1, 7, False),               # AA-1223 (CIS 516): the planner's trip-length range
     "tripplanner.planner.days_max": (30, 14, 60, False),
+    "tripplanner.retention.guest_trip_days": (90, 30, 365, False),    # AA-1475: the retention windows and switches
+    "tripplanner.retention.sent_trip_days": (180, 90, 730, False),
+    "tripplanner.retention.inactive_account_days": (730, 365, 1825, False),
+    "tripplanner.retention.outbox_redact_days": (90, 30, 365, False),
+    "tripplanner.retention.trips_dry_run": (True, None, None, False),
+    "tripplanner.retention.accounts_dry_run": (True, None, None, False),
     # AA-1347: the wording of the shared trip page (json; the CIS seed row follows in AA-CIS-App, same default)
     "tripplanner.shared_trip.wording": (config.SHARED_TRIP_WORDING, None, None, False),
 }

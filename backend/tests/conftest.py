@@ -69,6 +69,24 @@ def _no_settings_view(monkeypatch):
     settings.invalidate()
 
 
+@pytest.fixture
+def settings_view(monkeypatch):
+    """AA-1475: the CIS settings view as migrated: every key with its default, version 0. Returns the dict of values the
+    view answers; a test changes it to change a setting (``settings.invalidate()`` drops the cache)."""
+    import json
+
+    from backend.shared import settings
+
+    values = {key: s.fallback() for key, s in settings.SETTINGS.items()}
+
+    async def _read(db):
+        return [{"key": k, "value_text": json.dumps(v), "version": 0, "tenant_id": None} for k, v in values.items()]
+
+    settings.invalidate()
+    monkeypatch.setattr(settings, "read", _read)
+    return values
+
+
 class _ViewMissing(Exception):
     sqlstate = "42P01"
 

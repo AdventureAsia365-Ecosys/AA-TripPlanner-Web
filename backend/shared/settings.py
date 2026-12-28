@@ -76,6 +76,12 @@ SEARCH_MIN_SIMILARITY_VI = "tripplanner.search.min_similarity_vi"  # AA-1200 (CI
 PLANNER_DAYS_MIN = "tripplanner.planner.days_min"  # AA-1223 (CIS 516): the shortest trip a traveller can ask for
 PLANNER_DAYS_MAX = "tripplanner.planner.days_max"  # AA-1223 (CIS 516): the longest
 SHARED_TRIP_WORDING = "tripplanner.shared_trip.wording"  # AA-1347: next step and link preview of a shared trip
+RETENTION_GUEST_TRIP_DAYS = "tripplanner.retention.guest_trip_days"  # AA-1475: the retention windows and switches
+RETENTION_SENT_TRIP_DAYS = "tripplanner.retention.sent_trip_days"
+RETENTION_INACTIVE_ACCOUNT_DAYS = "tripplanner.retention.inactive_account_days"
+RETENTION_OUTBOX_REDACT_DAYS = "tripplanner.retention.outbox_redact_days"
+RETENTION_TRIPS_DRY_RUN = "tripplanner.retention.trips_dry_run"
+RETENTION_ACCOUNTS_DRY_RUN = "tripplanner.retention.accounts_dry_run"
 SPEND_DEV, SPEND_PROD = "dev", "prod"
 AGENCY_PLACEHOLDER = "{agency}"
 
@@ -146,6 +152,12 @@ SETTINGS: dict[str, Setting] = {s.key: s for s in (
     Setting(SEARCH_MIN_SIMILARITY_VI, "float", "SEARCH_MIN_SIMILARITY_VI", 0, 0.9),
     Setting(PLANNER_DAYS_MIN, "int", "PLANNER_DAYS_MIN", 1, 7),
     Setting(PLANNER_DAYS_MAX, "int", "PLANNER_DAYS_MAX", 14, 60),
+    Setting(RETENTION_GUEST_TRIP_DAYS, "int", "RETENTION_GUEST_TRIP_DAYS", 30, 365),
+    Setting(RETENTION_SENT_TRIP_DAYS, "int", "RETENTION_SENT_TRIP_DAYS", 90, 730),
+    Setting(RETENTION_INACTIVE_ACCOUNT_DAYS, "int", "RETENTION_INACTIVE_ACCOUNT_DAYS", 365, 1825),
+    Setting(RETENTION_OUTBOX_REDACT_DAYS, "int", "RETENTION_OUTBOX_REDACT_DAYS", 30, 365),
+    Setting(RETENTION_TRIPS_DRY_RUN, "bool", "RETENTION_TRIPS_DRY_RUN"),
+    Setting(RETENTION_ACCOUNTS_DRY_RUN, "bool", "RETENTION_ACCOUNTS_DRY_RUN"),
     Setting(SHARED_TRIP_WORDING, "texts", "SHARED_TRIP_WORDING", texts=SHARED_TRIP_TEXTS),
 )}
 
