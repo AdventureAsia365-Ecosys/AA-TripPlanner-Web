@@ -92,6 +92,18 @@ test("the host resolver caches answers and misses, never an outage", async () =>
   assert.equal(calls.length, 4);
 });
 
+// AA-1486: an agency's own domain answers the same logo and introduction as its slug path.
+test("the site of a host carries the agency's logo and introduction, null without them", async () => {
+  const brand = { intro: "<b>x</b>", logo: { path: `agency-logos/${TENANT}-logo.webp?v=0123456789ab`, width: 48, height: 48 } };
+  const of = async (over: object) => {
+    const r = createTenantHostResolver(async () => ({ status: 200, body: { tenant: { ...BODY.tenant, ...over } } }));
+    const site = await r.resolve("trip.quillmere.example.invalid");
+    return { intro: site?.intro, logo: site?.logo };
+  };
+  assert.deepEqual(await of(brand), brand);
+  assert.deepEqual(await of({}), { intro: null, logo: null });
+});
+
 test("a body that is not a tenant is a miss", async () => {
   const r = createTenantHostResolver(async () => ({ status: 200, body: { tenant: { tenant_id: "x", slug: "api" } } }));
   assert.equal(await r.resolve("trip.quillmere.example.invalid"), null);

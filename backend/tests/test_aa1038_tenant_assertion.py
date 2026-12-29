@@ -286,7 +286,8 @@ async def test_lookup_answers_a_served_tenant_with_a_filtered_theme():
     pool = FakePool(_row())
     got = await tenant_site.lookup("quillmere-voyages", pool=pool)
     assert got == {"tenant_id": TENANT_A, "slug": "quillmere-voyages", "name": "Quillmere Voyages", "kind": "agency",
-                   "launcher": True, "branding_badge": False, "theme": {"accent": "#1a2b3c"}, "locale": "en"}
+                   "launcher": True, "branding_badge": False, "theme": {"accent": "#1a2b3c"}, "locale": "en",
+                   "intro": None, "logo": None}
     assert pool.calls == [(tenant_site.TENANT_SQL, ("quillmere-voyages",))]
 
 

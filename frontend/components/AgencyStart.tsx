@@ -6,8 +6,10 @@
 // planner (the address its tour page uses); "Start from the map" opens the map. An agency with no tour gets the
 // request form instead. Nothing here names Adventure Asia or a supplier; the agency's own "from" prices are read after
 // the cards show, never cached (lib/dayAddons.ts agencyPricesOf), in a place kept free so nothing moves.
-// The agency's mark is the one of its tab icon (lib/agencyIcon.ts): the tenant contract carries no logo or intro text.
+// AA-1486: the agency's own logo (components/AgencyMark.tsx) and introduction show here when it has them; without them
+// its mark is the one of its tab icon and the lead line is ours. The introduction is plain text, never HTML.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import AgencyMark, { type AgencyLogoImage } from "@/components/AgencyMark";
 import Header, { type HeaderAgency } from "@/components/Header";
 import LeadForm from "@/components/LeadForm";
 import { usePlannerLang, usePlannerT } from "@/components/PlannerLang";
@@ -178,10 +180,13 @@ function NoTours({ agency }: { agency: HeaderAgency }) {
   );
 }
 
-export default function AgencyStart({ agency, icon, data, onMap }: {
+export default function AgencyStart({ agency, icon, logo, intro, data, onMap }: {
   agency: HeaderAgency;
   /** The agency's mark as an image address (lib/agencyIcon.ts). */
   icon: string;
+  /** The agency's own logo and introduction (AA-1486); null = it has none. */
+  logo: AgencyLogoImage | null;
+  intro: string | null;
   data: AgencyStartData;
   onMap: () => void;
 }) {
@@ -201,12 +206,15 @@ export default function AgencyStart({ agency, icon, data, onMap }: {
       <Header agency={agency} />
       <main id="planner-main" tabIndex={-1} className="mx-auto max-w-page px-gutter pb-12 pt-6 md:pt-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-4">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={icon} alt="" width={48} height={48} className="h-12 w-12 shrink-0" />
+          <div className={logo ? "flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-center" : "flex min-w-0 items-center gap-4"}>
+            <AgencyMark logo={logo} icon={icon} />
             <div className="min-w-0">
               <h1 className="break-words text-h2 text-k-ink">{agency.name}</h1>
-              {!empty && <p className="mt-1 text-small text-k-muted">{t("lead")}</p>}
+              {intro ? (
+                <p className="mt-1 max-w-2xl break-words text-small text-k-muted" data-testid="agency-intro">{intro}</p>
+              ) : (
+                !empty && <p className="mt-1 text-small text-k-muted">{t("lead")}</p>
+              )}
             </div>
           </div>
           {!empty && (

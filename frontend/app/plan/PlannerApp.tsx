@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import AgencyStart from "@/components/AgencyStart";
+import type { AgencyLogoImage } from "@/components/AgencyMark";
 import Header, { type HeaderAgency } from "@/components/Header";
 import FilterChips from "@/components/FilterChips";
 import TripPanel from "@/components/TripPanel";
@@ -325,7 +326,7 @@ function Layout({ intent, agency, planChat }: {
 }
 
 /** AA-1343: the start page of an agency's planner: its data (lib/agencyStart.ts agencyOpening) and its mark. */
-export type PlannerStart = { data: AgencyStartData; icon: string };
+export type PlannerStart = { data: AgencyStartData; icon: string; logo: AgencyLogoImage | null; intro: string | null };
 
 const neverChanges = () => () => undefined;
 
@@ -367,7 +368,7 @@ function StartPage({ start, agency, onPlanner }: { start: PlannerStart; agency: 
       document.getElementById("planner-main")?.focus();
     });
   };
-  return <AgencyStart agency={agency} icon={start.icon} data={start.data} onMap={openMap} />;
+  return <AgencyStart agency={agency} {...start} onMap={openMap} />;
 }
 
 function PlannerView({ agencySlug, ...layout }: { agencySlug: string | null } & Parameters<typeof Layout>[0]) {

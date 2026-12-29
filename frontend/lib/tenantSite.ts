@@ -33,7 +33,30 @@ export interface TenantSite {
   locale: string;
   // AA-1186: the planning chat is on for this agency (its setting, off for a pilot by default); anything but true = off.
   plan_chat: boolean;
+  // AA-1486: the agency's own introduction (plain text, rendered as a text node) and its logo; null = none.
+  intro: string | null;
+  logo: AgencyLogo | null;
 }
+
+/** The logo file on the photo CDN: its path (with ?v=) and its pixel size. */
+export interface AgencyLogo {
+  path: string;
+  width: number;
+  height: number;
+}
+
+// The one form of a logo path (tenant.entitlements.v1 1.16), checked again here: any other value never reaches a page.
+const LOGO_PATH_RE = /^agency-logos\/[0-9a-f-]{36}-logo\.webp\?v=[0-9a-f]{12}$/;
+
+const isSide = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+
+function asLogo(raw: unknown): AgencyLogo | null {
+  const l = raw as Partial<AgencyLogo> | null | undefined;
+  if (typeof l?.path !== "string" || !LOGO_PATH_RE.test(l.path) || !isSide(l.width) || !isSide(l.height)) return null;
+  return { path: l.path, width: l.width, height: l.height };
+}
+
+const asIntro = (raw: unknown): string | null => (typeof raw === "string" && raw.trim() ? raw.trim() : null);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -51,6 +74,8 @@ export function asTenant(body: unknown, slug: string): TenantSite | null {
     theme: t.theme && typeof t.theme === "object" ? (t.theme as Record<string, string>) : {},
     locale: t.locale === "vi" ? "vi" : "en",
     plan_chat: t.plan_chat === true,
+    intro: asIntro(t.intro),
+    logo: asLogo(t.logo),
   };
 }
 

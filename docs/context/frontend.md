@@ -194,7 +194,9 @@
   the day list. Guards: `lib/plannerPerf.test.ts`.
 - `/{slug}/plan` of an agency opens on its own tours (AA-1343: `components/AgencyStart.tsx`, `lib/agencyStart.ts`);
   `?view=map` is the planner itself. The map and the panel load only when the planner opens. Details: `data-model.md`
-  "The first screen".
+  "The first screen". AA-1486: the agency's logo (`components/AgencyMark.tsx`, from `/photo-cdn/agency-logos/…`, on a
+  plate that is white in both themes; a file that does not load gives the icon) and its introduction (a text node in
+  place of the lead line). An agency without them keeps the page as it was.
 - `/plan/shared#v=1&s=<component ids>` and `/{slug}/plan/shared#…` (AA-1041): the read-only share / print view of a
   trip. The fragment carries component ids only (never text, no trip id or guest token; `lib/shareTrip.ts`), the
   page reads the stops from `/browse/stops` (an id a CIS rebuild moved still answers, under the link's own id,
