@@ -16,6 +16,7 @@ import { isTenantSlug, resolveTenant, type TenantSite } from "@/lib/tenantSite";
 import { agencyIcons } from "@/lib/agencyIcon";
 import { agencyOpening, mapAsked, opensATrip } from "@/lib/agencyStart";
 import { isAgencyPlanner } from "@/lib/leadForm";
+import { PHOTO_PROXY_PREFIX } from "@/lib/photoResolve";
 import { TOUR_PAGE_SIZE, tenantToursPath } from "@/lib/tenantTours";
 import type { PlanIntent } from "@/lib/useTrip";
 import { agencyBrandCss } from "@/lib/tenantBrand";
@@ -43,7 +44,12 @@ async function opening(site: TenantSite, intent: PlanIntent, view: string | stri
   if (!path || !isAgencyPlanner(site.slug) || opensATrip(intent)) return { start: null, intent };
   const res = await getTenantTours(path, site.tenant_id);
   const o = agencyOpening(intent, res.ok ? res.data : null, mapAsked(view));
-  return { start: o.start && { data: o.start, icon: agencyIcons(site).icon[0].url }, intent: o.intent };
+  // AA-1486: the logo is served from this origin (next.config.mjs proxies /photo-cdn to the photo CDN).
+  const logo = site.logo && {
+    src: `${PHOTO_PROXY_PREFIX}/${site.logo.path}`, width: site.logo.width, height: site.logo.height,
+  };
+  const start = o.start && { data: o.start, icon: agencyIcons(site).icon[0].url, logo, intro: site.intro };
+  return { start, intent: o.intent };
 }
 
 export default async function TenantPlanPage({ params, searchParams }: Props) {

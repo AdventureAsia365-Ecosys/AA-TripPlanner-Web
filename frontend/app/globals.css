@@ -81,6 +81,11 @@ html[data-theme-switching] *::after {
   top: 8px;
 }
 
+/* AA-1486: the plate under an agency's own logo, white in both themes: the file is made for a light page. */
+.tp-logo-plate {
+  background: #fff;
+}
+
 /* ── Header (spec §3.1, M4) ── solid navy by default (no JS, pages without a photo hero). Over a photo
    hero it is transparent on a dark translucent scrim (--tp-scrim-head: white text >= 5:1 on any photo)
    until the hero has scrolled away; HeaderScrollState sets data-solid. */

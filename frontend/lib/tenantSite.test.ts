@@ -36,6 +36,8 @@ const BODY = {
     theme: { accent: "#1a2b3c" },
     locale: "vi",
     plan_chat: true,
+    intro: "Small walks in invented valleys.",
+    logo: { path: `agency-logos/${TENANT_A}-logo.webp?v=0123456789ab`, width: 480, height: 120 },
   },
 };
 
@@ -73,6 +75,36 @@ test("the planning chat is on only for a plan_chat of exactly true", () => {
   const chat = (plan_chat: unknown) => asTenant({ tenant: { ...BODY.tenant, plan_chat } }, "quillmere-voyages")?.plan_chat;
   assert.equal(chat(true), true);
   for (const off of [false, undefined, null, "true", 1]) assert.equal(chat(off), false, String(off));
+});
+
+// AA-1486: the agency's logo and introduction.
+test("a site without a logo or an introduction has null for both", () => {
+  const { intro: _i, logo: _l, ...old } = BODY.tenant;
+  for (const t of [old, { ...old, intro: null, logo: null }, { ...old, intro: "  ", logo: {} }, { ...old, intro: 5, logo: "x" }]) {
+    const site = asTenant({ tenant: t }, "quillmere-voyages");
+    assert.ok(site);
+    assert.equal(site.intro, null);
+    assert.equal(site.logo, null);
+  }
+});
+
+test("the introduction is kept as typed: markup is text, not removed or read", () => {
+  assert.equal(asTenant({ tenant: { ...BODY.tenant, intro: "<b>x</b>" } }, "quillmere-voyages")?.intro, "<b>x</b>");
+});
+
+test("a logo of any other form is dropped", () => {
+  const logo = (over: object) =>
+    asTenant({ tenant: { ...BODY.tenant, logo: { ...BODY.tenant.logo, ...over } } }, "quillmere-voyages")?.logo;
+  assert.deepEqual(logo({}), BODY.tenant.logo);
+  const ok = BODY.tenant.logo.path;
+  for (const path of [`/${ok}`, `../${ok}`, `https://x.example/${ok}`, `${ok}\n`, `${ok}0`, ok.split("?")[0], ok.replace("webp", "svg"),
+    "agency-logos/../x-logo.webp?v=0123456789ab", "", null]) {
+    assert.equal(logo({ path }), null, String(path));
+  }
+  for (const side of [0, -1, 1.5, "480", null, undefined]) {
+    assert.equal(logo({ width: side }), null, String(side));
+    assert.equal(logo({ height: side }), null, String(side));
+  }
 });
 
 test("a miss is cached shortly, a failure not at all, a bad slug never asks", async () => {

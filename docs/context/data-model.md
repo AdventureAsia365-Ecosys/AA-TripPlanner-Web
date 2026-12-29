@@ -259,7 +259,10 @@ S276) makes the database enforce it: a connection without a tenant context sees 
   reads the CIS contract view `catalog.v_tenant_tripplanner_v1` (CIS 379, contract `tenant.entitlements.v1` 1.4,
   SELECT to `tripplanner`) and answers only a **served** tenant (in service and `tp.hosted` live): tenant id, slug,
   trading name, kind, launcher, the BO-8 badge flag, theme (kit token -> `#rrggbb`, filtered again here), locale and `plan_chat`
-  (AA-1186: whether this agency's planner offers the planning chat, `backend/shared/plan_chat_switch.py`).
+  (AA-1186: whether this agency's planner offers the planning chat, `backend/shared/plan_chat_switch.py`)
+  and, since `tenant.entitlements.v1` 1.16 (AA-1486), the agency's `intro` (plain text) and `logo` (`path`, `width`,
+  `height`; a path of any other form is dropped, here and in `lib/tenantSite.ts`). While the view lacks those columns
+  (42703) the read runs once more without them (log `tenant_brand_columns_absent`).
   Unknown, add-on-less, suspended and badly shaped slugs are the same 404 (no shared cache; the BFF keeps a per-
   instance cache of 60 s, 30 s for a miss, `lib/tenantSite.ts`). Until CIS 379 is applied the view is absent (42P01 /
   42501): every slug is a 404 (log `tenant_view_unreadable`), the bare paths are unaffected. Any other read error is a

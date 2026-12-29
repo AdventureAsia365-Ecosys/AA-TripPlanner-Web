@@ -36,7 +36,7 @@ const SITE: TenantSite = {
   branding_badge: false,
   theme: {},
   locale: "en",
-  plan_chat: true,
+  plan_chat: true, intro: null, logo: null,
 };
 
 function claims(value: string): Record<string, unknown> {

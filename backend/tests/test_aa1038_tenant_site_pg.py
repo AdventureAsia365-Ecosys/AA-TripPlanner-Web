@@ -227,6 +227,34 @@ async def test_lookup_answers_served_tenants_only_as_the_runtime_role(db, tp_con
     assert await tenant_site.lookup("no-such-agency", pool=pool) is None
 
 
+async def test_the_brand_columns_are_read_when_the_view_has_them(db, tp_conn, monkeypatch, capsys):
+    # AA-1486 (tenant.entitlements.v1 1.16): the stand-in above has the columns of before, so every other test here takes
+    # the second read on a real 42703; this one reads a view with the new columns appended.
+    logo = "agency-logos/4b1d7e57-0000-4000-8000-0000000000f6-logo.webp?v=0123456789ab"
+    old = await tenant_site.lookup("quillmere-voyages", pool=_OneConnPool(tp_conn))
+    assert old["intro"] is None and old["logo"] is None
+    assert '"evt": "tenant_brand_columns_absent"' in capsys.readouterr().out
+    su = await asyncpg.connect(db["su_dsn"])
+    try:
+        await su.execute(
+            "CREATE VIEW catalog.zz_tripplanner_1_16 WITH (security_barrier = true) AS SELECT r.*, "
+            "CASE WHEN slug = 'quillmere-voyages' THEN 'Small <b>walks</b>.' END AS intro_text, "
+            f"CASE WHEN slug = 'quillmere-voyages' THEN '{logo}' END AS logo_path, "
+            "CASE WHEN slug = 'quillmere-voyages' THEN 480 END AS logo_width, "
+            "CASE WHEN slug = 'quillmere-voyages' THEN 120 END AS logo_height "
+            "FROM catalog.zz_tenant_tripplanner_rows r; "
+            "GRANT SELECT ON catalog.zz_tripplanner_1_16 TO tripplanner")
+    finally:
+        await su.close()
+    monkeypatch.setattr(tenant_site, "TENANT_SQL", tenant_site.TENANT_SQL.replace(tenant_site.VIEW,
+                                                                                  "catalog.zz_tripplanner_1_16"))
+    a = await tenant_site.lookup("quillmere-voyages", pool=_OneConnPool(tp_conn))
+    assert a == {**old, "intro": "Small <b>walks</b>.", "logo": {"path": logo, "width": 480, "height": 120}}
+    b = await tenant_site.lookup("ottervale-journeys", pool=_OneConnPool(tp_conn))
+    assert b["tenant_id"] == AGENCY_B and b["intro"] is None and b["logo"] is None
+    assert "tenant_brand_columns_absent" not in capsys.readouterr().out
+
+
 async def test_lookup_real_errors_absent_view_is_404_a_broken_connection_is_unavailable(db, tp_conn, monkeypatch):
     # The SQLSTATE split of tenant_site.lookup against real asyncpg errors: a view that does not exist (before CIS 379,
     # 42P01) is "no tenant" (None -> 404); a connection that is gone is TenantLookupUnavailable (-> 503, not cached).

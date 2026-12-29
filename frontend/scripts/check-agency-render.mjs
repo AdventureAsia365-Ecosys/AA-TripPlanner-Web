@@ -27,9 +27,13 @@ const QUIET = { slug: "marrowfield-journeys", name: "Marrowfield Journeys" };
 // AA-1343: a third invented agency that publishes no tour: its planner opens on the request form.
 const BARE = { slug: "larkspur-trails", name: "Larkspur Trails" };
 const TOUR_TITLE = "Invented fern valley walk";
+// AA-1486: a fourth invented agency with a logo and an introduction, whose markup must stay text.
+const BRANDED = { slug: "tarnfield-walks", name: "Tarnfield Walks", host: "trip.tarnfield.example" };
+const LOGO = { path: "agency-logos/0b6c3f1e-7d2a-4c59-9e1b-5a8f2d4c6e09-logo.webp?v=0123456789ab", width: 480, height: 120 };
+const BRAND_ANSWER = { intro: "Quiet <b>x</b> walks", logo: LOGO };
 const LEAKY_DETAIL = "Traceback: KeyError at /var/task/backend/browse/shapes.py:12";
 
-const tenant = (slug, name, kind, planChat = true) => ({
+const tenant = (slug, name, kind, planChat = true, brand = { intro: null, logo: null }) => ({
   tenant: {
     tenant_id: "0b6c3f1e-7d2a-4c59-9e1b-5a8f2d4c6e01",
     slug,
@@ -40,6 +44,7 @@ const tenant = (slug, name, kind, planChat = true) => ({
     theme: {},
     locale: "en",
     plan_chat: planChat,
+    ...brand,
   },
 });
 
@@ -61,6 +66,9 @@ const BROWSE = {
   [`/browse/tenant-host/${AGENCY.host}`]: tenant(AGENCY.slug, AGENCY.name, "agency"),
   [`/browse/tenant/${QUIET.slug}`]: tenant(QUIET.slug, QUIET.name, "agency", false),
   [`/browse/tenant/${BARE.slug}`]: tenant(BARE.slug, BARE.name, "agency"),
+  [`/browse/tenant/${BRANDED.slug}`]: tenant(BRANDED.slug, BRANDED.name, "agency", true, BRAND_ANSWER),
+  [`/browse/tenant-host/${BRANDED.host}`]: tenant(BRANDED.slug, BRANDED.name, "agency", true, BRAND_ANSWER),
+  [`/browse/tenant/${BRANDED.slug}/tours`]: tours(true),
   [`/browse/tenant/${AGENCY.slug}/tours`]: tours(true),
   [`/browse/tenant/${QUIET.slug}/tours`]: tours(true),
   [`/browse/tenant/${BARE.slug}/tours`]: tours(false),
@@ -231,7 +239,16 @@ async function checkPlanChat(port, failures) {
 // opens the planner; an agency without tours gets the request form, never a map; the AA-hosted tenant has no start page.
 const START = 'data-testid="agency-start"';
 const PLANNER = 'id="side-panel-trip"';
+// AA-1486: the logo from this origin and the introduction as escaped text; an agency without them keeps its icon and lead line.
+const LOGO_IMG = `src="/photo-cdn/${LOGO.path}" alt="" width="480" height="120"`;
+const INTRO_HTML = "Quiet &lt;b&gt;x&lt;/b&gt; walks</p>";
+const LEAD_LINE = "Choose a tour to start from, then make it your own trip.";
+const PLAIN_HEAD = '<div class="flex min-w-0 items-center gap-4"><img src="data:image/svg+xml,';
+const BRAND_MARKS = ['data-testid="agency-logo"', 'data-testid="agency-intro"'];
 const START_PAGES = [
+  ["a logo and an introduction", `/${BRANDED.slug}/plan`, null, [START, LOGO_IMG, INTRO_HTML], ["<b>x</b>", LEAD_LINE, PLAIN_HEAD]],
+  ["a logo and an introduction, own domain", "/plan", BRANDED.host, [START, LOGO_IMG, INTRO_HTML], ["<b>x</b>", LEAD_LINE, PLAIN_HEAD]],
+  ["no logo and no introduction", `/${AGENCY.slug}/plan`, null, [START, PLAIN_HEAD, LEAD_LINE], BRAND_MARKS],
   ["the agency's tours", `/${AGENCY.slug}/plan`, null, [START, TOUR_TITLE, `/${AGENCY.slug}/plan?tour=`, "view=map"], [PLANNER]],
   ["own domain", "/plan", AGENCY.host, [START, TOUR_TITLE], [PLANNER]],
   ["a country it does not sell", `/${AGENCY.slug}/plan?country=Norland`, null, [START, TOUR_TITLE, "has no tours in Norland"], [PLANNER]],
