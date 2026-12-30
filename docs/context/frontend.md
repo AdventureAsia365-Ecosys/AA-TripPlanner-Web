@@ -20,7 +20,7 @@
   were fetched for), the "adjust state when a prop changes" render pattern, or a layout-effect ref
   sync — not with rule disables (see `docs/implementation-notes/AA-906.md`). The React Compiler itself
   is not enabled (no `babel-plugin-react-compiler`). `next-env.d.ts` is generated, not committed.
-  `package.json` `overrides` pins `postcss-selector-parser` 7.1.6 under Tailwind 3 (advisory fixed
+  `package.json` `overrides` pins `postcss-selector-parser` 7.1.8 under Tailwind 3 (advisory fixed
   only in 7.x; Tailwind 3 asks `^6`); drop it when Tailwind moves to v4. Next 16 no longer pins a
   vulnerable postcss, so the AA-904 postcss override is gone (`npm audit --omit=dev`: 0).
 - **Mapbox GL** for the interactive map (destination pins, trip routing, day-by-day view).
