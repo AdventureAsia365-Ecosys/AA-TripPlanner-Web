@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.27.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.26.0...v0.27.0) (2027-01-02)
+
+
+### Features
+
+* guest trips, contacts and unused accounts have a retention job that only counts by default ([#394](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/394)) ([5bf5c5f](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/5bf5c5fd5056eac2ab08686e68131738a72a7c3c))
+* planning chat of an agency's planner offers only the tours it sells ([#395](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/395)) ([2b919d8](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/2b919d8ab9ab1c9476a2d7b41ee141fdd2c57ee8))
+* the agency planner's start page shows the agency's logo and introduction ([#399](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/399)) ([ce8e76c](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/ce8e76cb237962538692cc1f5a69da30a1836746))
+
+
+### Bug Fixes
+
+* move js-yaml to 4.3.3 for a published advisory ([#403](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/403)) ([4528308](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/4528308c7b90a3e5adaacb1598f79baee683b2d3))
+* planning chat of an agency's planner speaks for the agency, never for Adventure Asia ([#397](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/issues/397)) ([803418c](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/commit/803418c92a5d10c9196b762892b13d49e3d5eb2e))
+
 ## [0.26.0](https://github.com/AdventureAsia365-Ecosys/AA-TripPlanner-Web/compare/v0.25.0...v0.26.0) (2026-12-27)
 
 
